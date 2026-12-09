@@ -1,0 +1,108 @@
+group,method,R@1,R@5,R@10,RSUM,MRR,params
+stage1 CLIP-B/32,CLIP-B/32 image,79.4,95.0,98.1,272.5,86.06337648699373,
+stage1 CLIP-B/32,CLIP-B/32 early[multi],82.0,96.8,99.1,277.9,88.41234078421579,"alpha=[0.85, 0.9]"
+stage1 CLIP-B/32,CLIP-B/32 hybrid (v1),85.2,97.3,99.4,281.9,90.56140183346066,"(alpha,w)=[(0.95, 0.2), (0.95, 0.2)]"
+stage1 CLIP-B/32,CLIP-B/32 hybrid +regions[grid] (ablation),85.3,97.3,99.4,282.0,90.56882395382395,"g=[0.4, 0.2]"
+stage1 CLIP-B/32,CLIP-B/32 hybrid +regions[od] (ablation),85.6,97.8,99.6,283.0,90.84768762904223,"g=[0.2, 0.2]"
+stage1 CLIP-B/32,CLIP-B/32 hybrid +itc only (ablation),94.3,99.4,100.0,293.7,96.54857142857142,"g=[0.4, 0.4]"
+stage1 CLIP-B/32,CLIP-B/32 +tags,85.2,97.3,99.4,281.9,90.56140183346066,"g=[0.0, 0.0]"
+stage1 CLIP-B/32,CLIP-B/32 +regions,85.39999999999999,97.5,99.7,282.59999999999997,90.7878557744937,"g=[0.2, 0.1]"
+stage1 CLIP-B/32,CLIP-B/32 +itc,94.3,99.7,100.0,294.0,96.55095238095238,"g=[0.4, 0.5]"
+stage1 CLIP-B/32,CLIP-B/32 +adaptive (query-adaptive fusion),94.3,99.7,100.0,294.0,96.55095238095238,"tau=[0.0, 0.0]"
+stage1 CLIP-L/14,CLIP-L/14 image,85.5,97.3,99.3,282.1,90.55950649481761,
+stage1 CLIP-L/14,CLIP-L/14 early[multi],88.5,97.7,99.4,285.6,92.51306095556096,"alpha=[0.9, 0.9]"
+stage1 CLIP-L/14,CLIP-L/14 hybrid (v1),88.2,97.8,99.6,285.6,92.45102675102675,"(alpha,w)=[(0.9, 0.0), (0.95, 0.2)]"
+stage1 CLIP-L/14,CLIP-L/14 hybrid +regions[grid] (ablation),89.3,98.7,99.6,287.6,93.22244320007478,"g=[0.2, 0.2]"
+stage1 CLIP-L/14,CLIP-L/14 hybrid +regions[od] (ablation),87.6,98.4,99.8,285.8,92.35567460317459,"g=[0.2, 0.2]"
+stage1 CLIP-L/14,CLIP-L/14 hybrid +itc only (ablation),94.5,99.5,99.9,293.9,96.65547619047618,"g=[0.4, 0.3]"
+stage1 CLIP-L/14,CLIP-L/14 +tags,88.2,97.8,99.6,285.6,92.45102675102675,"g=[0.0, 0.0]"
+stage1 CLIP-L/14,CLIP-L/14 +regions,88.2,99.0,99.5,286.7,92.81256424760961,"g=[0.4, 0.3]"
+stage1 CLIP-L/14,CLIP-L/14 +itc,95.3,99.6,99.9,294.79999999999995,97.16539682539683,"g=[0.4, 0.4]"
+stage1 CLIP-L/14,CLIP-L/14 +adaptive (query-adaptive fusion),95.3,99.6,99.9,294.79999999999995,97.16539682539683,"tau=[0.0, 0.0]"
+stage1 SigLIP-B,SigLIP-B image,89.2,98.0,99.3,286.5,93.12575227241894,
+stage1 SigLIP-B,SigLIP-B early[multi],90.0,98.1,99.2,287.3,93.61038960100356,"alpha=[0.9, 0.95]"
+stage1 SigLIP-B,SigLIP-B hybrid (v1),90.8,98.6,99.4,288.79999999999995,94.17869410259502,"(alpha,w)=[(0.95, 0.1), (1.0, 0.2)]"
+stage1 SigLIP-B,SigLIP-B hybrid +regions[grid] (ablation),92.30000000000001,98.8,99.8,290.90000000000003,95.20606934001671,"g=[0.4, 0.5]"
+stage1 SigLIP-B,SigLIP-B hybrid +regions[od] (ablation),91.8,98.9,99.6,290.29999999999995,94.82021636328865,"g=[0.3, 0.2]"
+stage1 SigLIP-B,SigLIP-B hybrid +itc only (ablation),94.3,99.6,99.9,293.79999999999995,96.63601449275362,"g=[0.5, 0.2]"
+stage1 SigLIP-B,SigLIP-B +tags,90.8,98.6,99.4,288.79999999999995,94.17869410259502,"g=[0.0, 0.0]"
+stage1 SigLIP-B,SigLIP-B +regions,93.30000000000001,99.0,99.7,292.0,95.75788517038517,"g=[0.5, 0.5]"
+stage1 SigLIP-B,SigLIP-B +itc,95.39999999999999,99.8,99.9,295.1,97.29125,"g=[0.2, 0.2]"
+stage1 SigLIP-B,SigLIP-B +adaptive (query-adaptive fusion),95.5,99.8,99.9,295.20000000000005,97.31291666666667,"tau=[0.25, 0.25]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M image,93.0,99.3,99.9,292.20000000000005,95.70287037037038,
+stage1 SigLIP2-SO400M,SigLIP2-SO400M early[multi],93.0,99.3,99.9,292.20000000000005,95.70287037037038,"alpha=[1.0, 1.0]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M hybrid (v1),93.8,99.5,99.9,293.20000000000005,96.19075757575757,"(alpha,w)=[(1.0, 0.1), (1.0, 0.1)]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M hybrid +regions[grid] (ablation),93.60000000000001,99.5,99.9,293.0,96.15170995670995,"g=[0.1, 0.3]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M hybrid +regions[od] (ablation),94.0,99.6,99.9,293.5,96.329329004329,"g=[0.2, 0.1]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M hybrid +itc only (ablation),95.8,99.8,100.0,295.6,97.64777777777778,"g=[0.2, 0.3]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M +tags,93.8,99.5,99.9,293.20000000000005,96.19075757575757,"g=[0.0, 0.0]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M +regions,93.60000000000001,99.6,99.9,293.1,96.11504329004329,"g=[0.1, 0.2]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M +itc,96.1,99.8,100.0,295.9,97.82083333333333,"g=[0.1, 0.2]"
+stage1 SigLIP2-SO400M,SigLIP2-SO400M +adaptive (query-adaptive fusion),96.1,99.8,100.0,295.9,97.82083333333333,"tau=[0.0, 0.0]"
+stage1 ensemble,ensemble(CLIP-B/32+CLIP-L/14+SigLIP-B+SigLIP2-SO400M),96.3,99.6,100.0,295.9,97.75428571428571,"equal weights, no tuning"
+stage1 ensemble,ensemble adaptive (v4),96.6,99.6,100.0,296.2,97.93607142857142,"tau_e=[2.0, 1.0]"
+ablation,"ensemble + dual-softmax [TRANSDUCTIVE, not comparable]",97.8,99.8,99.9,297.5,98.7340909090909,uses all test queries
+reference,BGE caption concat only,66.2,89.0,93.5,248.7,76.17881554568153,
+reference,BGE object tags only,6.5,16.900000000000002,21.7,45.1,11.717841267800987,
+reference,BLIP-2 ITC only (full gallery),92.0,99.3,99.9,291.20000000000005,95.37947802197803,
+stage2 CLIP-B/32 final,CLIP-B/32 final recall@16 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-B/32 final,CLIP-B/32 final recall@32 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-B/32 final,CLIP-B/32 final recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-B/32 final,CLIP-B/32 final -> rerank ITM,97.5,100.0,100.0,297.5,98.62833333333334,"(K,lambda) per fold=[(16, 1.0), (32, 1.0)]"
+stage2 CLIP-B/32 final,CLIP-B/32 final -> rerank ITM+ITC,97.5,100.0,100.0,297.5,98.62833333333334,"(K,lambda) per fold=[(16, (1.0, 0.0)), (32, (1.0, 0.0))]"
+stage2 CLIP-L/14 final,CLIP-L/14 final recall@16 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-L/14 final,CLIP-L/14 final recall@32 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-L/14 final,CLIP-L/14 final recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-L/14 final,CLIP-L/14 final -> rerank ITM,97.3,100.0,100.0,297.3,98.48166666666665,"(K,lambda) per fold=[(16, 1.0), (32, 1.0)]"
+stage2 CLIP-L/14 final,CLIP-L/14 final -> rerank ITM+ITC,97.3,100.0,100.0,297.3,98.48166666666665,"(K,lambda) per fold=[(16, (1.0, 0.0)), (32, (1.0, 0.0))]"
+stage2 SigLIP-B final,SigLIP-B final recall@16 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP-B final,SigLIP-B final recall@32 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP-B final,SigLIP-B final recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP-B final,SigLIP-B final -> rerank ITM,97.3,99.9,100.0,297.2,98.49166666666667,"(K,lambda) per fold=[(16, 1.0), (64, 0.9)]"
+stage2 SigLIP-B final,SigLIP-B final -> rerank ITM+ITC,97.3,99.9,100.0,297.2,98.49166666666667,"(K,lambda) per fold=[(16, (1.0, 0.0)), (64, (0.9, 0.0))]"
+stage2 SigLIP2-SO400M final,SigLIP2-SO400M final recall@16 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP2-SO400M final,SigLIP2-SO400M final recall@32 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP2-SO400M final,SigLIP2-SO400M final recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP2-SO400M final,SigLIP2-SO400M final -> rerank ITM,97.6,100.0,100.0,297.6,98.70833333333334,"(K,lambda) per fold=[(16, 0.7), (32, 0.9)]"
+stage2 SigLIP2-SO400M final,SigLIP2-SO400M final -> rerank ITM+ITC,97.6,100.0,100.0,297.6,98.70833333333334,"(K,lambda) per fold=[(16, (0.7, 0.0)), (32, (0.9, 0.0))]"
+stage2 ensemble static final,ensemble static final recall@16 (bound),,,100.0,,,upper bound of stage 2
+stage2 ensemble static final,ensemble static final recall@32 (bound),,,100.0,,,upper bound of stage 2
+stage2 ensemble static final,ensemble static final recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 ensemble static final,ensemble static final -> rerank ITM,96.8,100.0,100.0,296.8,98.22333333333334,"(K,lambda) per fold=[(16, 0.6), (32, 1.0)]"
+stage2 ensemble static final,ensemble static final -> rerank ITM+ITC,96.8,100.0,100.0,296.8,98.22333333333334,"(K,lambda) per fold=[(16, (0.6, 0.0)), (32, (1.0, 0.0))]"
+stage2 ensemble final,ensemble final recall@16 (bound),,,100.0,,,upper bound of stage 2
+stage2 ensemble final,ensemble final recall@32 (bound),,,100.0,,,upper bound of stage 2
+stage2 ensemble final,ensemble final recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 ensemble final,ensemble final -> rerank ITM,97.2,100.0,100.0,297.2,98.40333333333334,"(K,lambda) per fold=[(16, 0.8), (16, 1.0)]"
+stage2 ensemble final,ensemble final -> rerank ITM+ITC,97.2,100.0,100.0,297.2,98.40333333333334,"(K,lambda) per fold=[(16, (0.8, 0.0)), (16, (1.0, 0.0))]"
+stage2 CLIP-B/32 hybrid (v1),CLIP-B/32 hybrid (v1) recall@16 (bound),,,99.7,,,upper bound of stage 2
+stage2 CLIP-B/32 hybrid (v1),CLIP-B/32 hybrid (v1) recall@32 (bound),,,99.9,,,upper bound of stage 2
+stage2 CLIP-B/32 hybrid (v1),CLIP-B/32 hybrid (v1) recall@64 (bound),,,99.9,,,upper bound of stage 2
+stage2 CLIP-B/32 hybrid (v1),CLIP-B/32 hybrid (v1) -> rerank ITM,97.2,99.8,99.9,296.9,98.35412698412699,"(K,lambda) per fold=[(32, 1.0), (64, 1.0)]"
+stage2 CLIP-B/32 hybrid (v1),CLIP-B/32 hybrid (v1) -> rerank ITM+ITC,97.2,99.8,99.9,296.9,98.35412698412699,"(K,lambda) per fold=[(32, (1.0, 0.0)), (64, (1.0, 0.0))]"
+stage2 CLIP-B/32 hybrid (v1),CLIP-B/32 hybrid (v1) -> rerank ITM top-16 (v1 protocol),96.7,99.6,99.7,296.0,97.90723155929038,"lambda=[1.0, 1.0]"
+stage2 CLIP-L/14 hybrid (v1),CLIP-L/14 hybrid (v1) recall@16 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-L/14 hybrid (v1),CLIP-L/14 hybrid (v1) recall@32 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-L/14 hybrid (v1),CLIP-L/14 hybrid (v1) recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 CLIP-L/14 hybrid (v1),CLIP-L/14 hybrid (v1) -> rerank ITM,97.2,99.9,100.0,297.1,98.42095238095239,"(K,lambda) per fold=[(16, 1.0), (16, 1.0)]"
+stage2 CLIP-L/14 hybrid (v1),CLIP-L/14 hybrid (v1) -> rerank ITM+ITC,97.2,99.9,100.0,297.1,98.42095238095239,"(K,lambda) per fold=[(16, (1.0, 0.0)), (16, (1.0, 0.0))]"
+stage2 CLIP-L/14 hybrid (v1),CLIP-L/14 hybrid (v1) -> rerank ITM top-16 (v1 protocol),97.2,99.9,100.0,297.1,98.42095238095239,"lambda=[1.0, 1.0]"
+stage2 SigLIP-B hybrid (v1),SigLIP-B hybrid (v1) recall@16 (bound),,,99.6,,,upper bound of stage 2
+stage2 SigLIP-B hybrid (v1),SigLIP-B hybrid (v1) recall@32 (bound),,,99.9,,,upper bound of stage 2
+stage2 SigLIP-B hybrid (v1),SigLIP-B hybrid (v1) recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP-B hybrid (v1),SigLIP-B hybrid (v1) -> rerank ITM,97.2,99.9,99.9,297.0,98.42909090909092,"(K,lambda) per fold=[(64, 1.0), (64, 0.9)]"
+stage2 SigLIP-B hybrid (v1),SigLIP-B hybrid (v1) -> rerank ITM+ITC,97.2,99.9,99.9,297.0,98.42909090909092,"(K,lambda) per fold=[(64, (1.0, 0.0)), (64, (0.9, 0.0))]"
+stage2 SigLIP-B hybrid (v1),SigLIP-B hybrid (v1) -> rerank ITM top-16 (v1 protocol),96.3,99.6,99.6,295.5,97.79841271731364,"lambda=[1.0, 0.9]"
+stage2 SigLIP2-SO400M hybrid (v1),SigLIP2-SO400M hybrid (v1) recall@16 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP2-SO400M hybrid (v1),SigLIP2-SO400M hybrid (v1) recall@32 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP2-SO400M hybrid (v1),SigLIP2-SO400M hybrid (v1) recall@64 (bound),,,100.0,,,upper bound of stage 2
+stage2 SigLIP2-SO400M hybrid (v1),SigLIP2-SO400M hybrid (v1) -> rerank ITM,97.2,100.0,100.0,297.2,98.44166666666668,"(K,lambda) per fold=[(16, 1.0), (16, 0.8)]"
+stage2 SigLIP2-SO400M hybrid (v1),SigLIP2-SO400M hybrid (v1) -> rerank ITM+ITC,97.2,100.0,100.0,297.2,98.44166666666668,"(K,lambda) per fold=[(16, (1.0, 0.0)), (16, (0.8, 0.0))]"
+stage2 SigLIP2-SO400M hybrid (v1),SigLIP2-SO400M hybrid (v1) -> rerank ITM top-16 (v1 protocol),97.2,100.0,100.0,297.2,98.44166666666668,"lambda=[1.0, 0.8]"
+reference,BLIP-2 protocol (ITC top-128 -> ITM logit + ITC),97.8,100.0,100.0,297.8,98.74833333333333,"reproduced, no tuning"
+v4 cascade on ensemble final,ensemble final -> v2 stage 2 (recomputed),97.2,100.0,100.0,297.2,98.40333333333334,"picks=[(16, (0.8, 0.0)), (16, (1.0, 0.0))]"
+v4 cascade on ensemble final,ensemble final -> + blip-itm-large-coco,97.2,100.0,100.0,297.2,98.395,"w=[0.0, 0.3]"
+v4 cascade on ensemble final,v4 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct,97.0,100.0,100.0,297.0,98.27833333333334,"(M, w_vlm) per fold=[(4, 0.0), (8, 0.1)]"
+v3 cascade on ensemble static final,ensemble static final -> v2 stage 2 (recomputed),96.8,100.0,100.0,296.8,98.22333333333334,"picks=[(16, (0.6, 0.0)), (32, (1.0, 0.0))]"
+v3 cascade on ensemble static final,ensemble static final -> + blip-itm-large-coco,96.8,100.0,100.0,296.8,98.22333333333334,"w=[0.0, 0.3]"
+v3 cascade on ensemble static final,v3 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct,96.7,100.0,100.0,296.7,98.15666666666667,"(M, w_vlm) per fold=[(4, 0.0), (8, 0.1)]"
