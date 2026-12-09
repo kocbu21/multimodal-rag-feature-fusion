@@ -277,3 +277,34 @@ Tables: `results/tables/{flickr1k,coco5k}_v2_v3.md`; picks and CIs: `results/jso
 - SigLIP2 So400m: image only 79.08 (Flickr) / 52.13 (COCO); best single v2 chain 88.04 / 65.09.
 - Live (SigLIP2 store, 1000 Flickr queries, v3 config): 90.4 / 98.3 / 99.2 at 0.76 s/query (v2: ~0.1 s).
 - VLM throughput 12-18 pairs/s on an A100 (bf16, at most 256 visual tokens); 43K pairs Flickr, 110K COCO.
+
+# Part 9: v4 results (dual-view routing, query-adaptive fusion, image -> text)
+
+One A100 job per benchmark (Flickr: 96 + 3 min, COCO: 294 + 38 min for T->I + I->T), 2-fold CV over images.
+v4 = query-adaptive stage 1 (margin-shifted gates per channel, softmax(tau_e * margin) encoder weights, tau grid
+{0, 0.25, 0.5, 1, 2}) -> v3 cascade. The v3 cascade on the static ensemble runs in the same job for paired tests.
+I->T reuses the transposed score tensors (multi-positive: any of the 5 reference sentences counts), with its own
+CV picks and no CB-Norm. Tables: `results/tables/{flickr1k,coco5k}_v2_v4{,_i2t}.md`; JSON `results/json/*_v2_v4*.json`.
+
+| | Flickr30k R@1 / R@5 / R@10 | COCO 5K R@1 / R@5 / R@10 |
+|---|---|---|
+| T->I v4 | 90.42 / 98.58 / 99.38 | 69.08 / 88.14 / 93.05 |
+| T->I v3 (same run) | 90.30 / 98.50 / 99.36 | 69.14 / 88.15 / 93.06 |
+| I->T SigLIP2 image only | 93.00 / 99.30 / 99.90 | 67.26 / 87.82 / 92.96 |
+| I->T + caption view (hybrid) | 93.80 / 99.50 / 99.90 | 69.90 / 89.06 / 94.04 |
+| I->T adaptive ensemble (stage 1) | 96.60 / 99.60 / 100.0 | 78.02 / 95.26 / 97.70 |
+| I->T + BLIP-2 ITM | 97.20 / 100 / 100 | 85.12 / 96.38 / 97.94 |
+| I->T + BLIP-L ITM | 97.20 / 100 / 100 | 85.38 / 96.62 / 98.02 |
+| I->T + Qwen2.5-VL = v4 | 97.00 / 100 / 100 | 85.14 / 96.62 / 98.02 |
+| I->T v3 (static ensemble) | 96.70 / 100 / 100 | 85.10 / 96.58 / 98.06 |
+| I->T BLIP-2 protocol re-run | 97.80 / 100 / 100 | - |
+| published BLIP-2 ViT-g (ZS Flickr / COCO-FT) | 97.6 / 100 / 100 | 85.4 / 97.0 / 98.5 |
+| published BEiT-3 (FT) | 98.0 / 100 / 100 | 84.8 / 96.5 / 98.3 |
+
+- T->I Flickr: v4 vs BLIP-2 protocol +0.98 [0.36, 1.60], p=0.004; v4 vs v3 +0.12 [-0.22, 0.48], p=0.53.
+  COCO: v4 vs v3 -0.06 [-0.18, 0.05].
+- Adaptive vs static ensemble at stage 1: Flickr T->I +0.12 (p=0.10), COCO T->I +0.00, Flickr I->T +0.3 (p=0.11),
+  COCO I->T -0.06. Per-encoder: tau>0 in 19 of 32 folds, changes -0.30 to +0.42, one significant (+0.12, CLIP L/14
+  Flickr T->I). Conclusion: no measurable gain over fixed CV weights (negative result).
+- I->T Flickr: v4 vs BLIP-2 protocol re-run -0.8 [-1.7, 0.1], p=0.10 (1000 queries, SE ~0.5). VLM weight 0-0.1 for I->T.
+- Live (SigLIP2 store, same 1000 Flickr text queries, v4 config): 90.6 / 98.5 / 99.2 at 0.76 s/query (v3: 90.4).

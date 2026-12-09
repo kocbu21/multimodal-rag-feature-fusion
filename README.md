@@ -180,8 +180,44 @@ bash scripts/pipelines/run_v3.sh            # ya da: sbatch ile scripts/pipeline
 
 Sonuçlar: `results/tables/{flickr1k,coco5k}_v2_v3.md`, `results/json/*_v2_v3.json`, canlı ayarlar `configs/v3_*.yaml`.
 
+## v4: çift görünüm, sorgu modalitesine göre yönlendirme ve sorguya uyarlanan füzyon
+
+Her öğe ve her görsel sorgu iki görünüm tutar: görsel (image/crop vektörleri) ve caption (BGE + dual encoder metin
+kulesi). Görsel sorguya anında BLIP-large ile caption üretilir. Aşama 1'in tüm kanalları simetrik metin-görsel
+skorları olduğu için aynı skor tensörleri iki yön için de kullanılır; değişen yalnızca yönlendirme tablosu
+(`fusion.routes.{text,image,image_text}`): ağırlıklar, aday havuzu ve rerank ağırlıkları her yön için ayrı CV ile
+seçilir. Görsel sorgular, BLIP-2 ITM ile (cümle, sorgu görseli) çiftlerinde yeniden sıralanır. Ek olarak
+**sorguya uyarlanan füzyon**: her iki kanallı adımda ağırlık, kanalların bu sorgudaki güven farkına (z-skorlarının
+1. ve 2. aday arasındaki marjı) göre kaydırılır, `logit g_q = logit g + τ (m_b − m_a)`; ensemble ağırlıkları
+`softmax(τ_e m_e)`. τ=0 ızgarada olduğu için CV statik zincire dönebilir.
+
+| Image → Text R@1 / R@5 / R@10 | Flickr30k 1K | COCO 5K |
+|---|---|---|
+| SigLIP2 yalnız görsel | 93.00 / 99.30 / 99.90 | 67.26 / 87.82 / 92.96 |
+| + caption görünümü (hibrit) | 93.80 / 99.50 / 99.90 | 69.90 / 89.06 / 94.04 |
+| 4 encoder uyarlanan ensemble (aşama 1) | 96.60 / 99.60 / 100 | 78.02 / 95.26 / 97.70 |
+| + BLIP-2 ITM + BLIP-L ITM | 97.20 / 100 / 100 | **85.38** / 96.62 / 98.02 |
+| + Qwen2.5-VL doğrulama (**v4**) | 97.00 / 100 / 100 | 85.14 / 96.62 / 98.02 |
+| BLIP-2 protokolü (aynı kodda) | 97.80 / 100 / 100 | - |
+| Yayınlanmış BLIP-2 ViT-g | 97.6 / 100 / 100 | 85.4 / 97.0 / 98.5 |
+| Yayınlanmış BEiT-3 (FT) | 98.0 / 100 / 100 | 84.8 / 96.5 / 98.3 |
+
+- COCO I→T: R@1'de BLIP-2 ile başa baş, BEiT-3'ün üstünde; R@5/R@10'da ikisi de önde.
+  Flickr I→T (yalnız 1000 sorgu): BLIP-2 ve BEiT-3'ün gerisinde.
+- Text → Image: v4 Flickr 90.42 / 98.58 / 99.38 (aynı koşudaki v3: 90.30, fark anlamlı değil; BLIP-2 protokolüne göre
+  +0.98, p=0.004), COCO 69.08 / 88.14 / 93.05 (v3: 69.14). Canlı sistem (1000 sorgu): v4 90.6, v3 90.4 R@1.
+- Sorguya uyarlanan füzyon ölçülebilir kazanç getirmedi (yeniden sıralamadan sonra tüm yön/veri setlerinde
+  |Δ R@1| ≤ 0.3, hiçbiri anlamlı değil); makalede negatif sonuç olarak raporlandı.
+
+```bash
+bash scripts/pipelines/run_v4.sh            # iki yön, iki benchmark; kaldığı yerden devam eder
+```
+
+Sonuçlar: `results/tables/{flickr1k,coco5k}_v2_v4{,_i2t}.md`, `results/json/*_v2_v4*.json`, canlı ayarlar
+`configs/v4_*.yaml`.
+
 ## Rapor
 
-`report/report.pdf` (IEEE konferans formatı, İngilizce, v1 + v2 + v3). Kaynak: `report/report.tex`. Grafikler
+`report/report.pdf` (IEEE konferans formatı, İngilizce, v1 – v4). Kaynak: `report/report.tex`. Grafikler
 `python scripts/make_figures.py` ile `report/figures/` altına üretilir. PDF'i yeniden derlemek için `report/`
 klasörünü Overleaf'e yükleyebilir ya da yerel bir LaTeX derleyicisi (TeX Live, MiKTeX, Tectonic) kullanabilirsin.

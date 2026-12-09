@@ -24,7 +24,13 @@
 \IEEEauthorblockA{\textit{Department of Computer Engineering} \\
 \textit{Istanbul Technical University} \\
 Istanbul, T\"urkiye \\
-burakefe.koc1@gmail.com}}
+kocbu21@itu.edu.tr}
+\and
+\IEEEauthorblockN{Ahmet \"Onder \"Onl\"u}
+\IEEEauthorblockA{\textit{Department of Computer Engineering} \\
+\textit{Istanbul Technical University} \\
+Istanbul, T\"urkiye \\
+onlu26@itu.edu.tr}}
 
 \maketitle
 
@@ -62,7 +68,13 @@ fine-tuned on COCO. Since almost all remaining errors are ordering errors of the
 a SigLIP~2 encoder, a second cross-encoder and a VQAScore-style verification of the top candidates by Qwen2.5-VL.
 v3 reaches 90.4 / 98.5 / 99.4 on Flickr30k, 0.96 R@1 above BLIP-2's protocol re-run in our code (95\% CI [0.3,
 1.6]) and level with BEiT-3 fine-tuned on Flickr30k (90.3), and 69.1 / 88.2 / 93.1 on COCO 5K, above the published
-BLIP-2 and BEiT-3 COCO results; the verification step costs about 0.6\,s per query. The retrieved images are passed to a vision-language model that answers questions
+BLIP-2 and BEiT-3 COCO results; the verification step costs about 0.6\,s per query. A fourth version (v4) keeps an
+image view and a caption view for every item and every image query, routes each query modality to its own
+cross-validated weights, and adds a label-free, query-adaptive weighting of the channels by their score margins.
+Routing lets the same frozen pipeline serve image\RA text queries: 85.1 / 96.6 / 98.0 on COCO 5K, level with
+BLIP-2 (85.4) and above BEiT-3 (84.8) at R@1 but below both at R@5 and R@10, and 97.0 R@1 on Flickr30k, below
+both (97.6, 98.0). The adaptive weighting changes R@1 by at most 0.3 after reranking (not significant), so we
+report it as a negative result. The retrieved images are passed to a vision-language model that answers questions
 with source citations.
 \end{abstract}
 
@@ -106,6 +118,11 @@ BLIP-2's retrieval protocol, re-run in the same code, using paired bootstrap con
 \item A third version (v3) that targets the remaining ordering errors with a fourth dual encoder (SigLIP~2), a
 cross-encoder ensemble and a VLM verification cascade, reaching 90.4 R@1 on Flickr30k 1K without Flickr30k
 training (significantly above BLIP-2's protocol re-run in our code) and 69.1 on COCO 5K.
+\item A fourth version (v4) with \emph{dual-view routing}: items and image queries keep an image view and a
+caption view, every stage-1 channel is reused for both directions, and each query modality gets its own
+CV-selected weights. It brings image\RA text retrieval on COCO 5K to the level of BLIP-2 at R@1 without training.
+We also test \emph{query-adaptive fusion} driven by per-channel score margins and find that it does not improve on
+the fixed weights, a negative result we report with paired confidence intervals.
 \end{itemize}
 
 \section{Related Work}
@@ -344,6 +361,43 @@ most $448\times448$ pixels (at most 256 visual tokens).
 \textbf{FT variant (Flickr30k only).} To compare with models fine-tuned on Flickr30k under their own protocol, we
 also report a variant that adds BLIP ITM-large fine-tuned on the Flickr30k training split~\cite{li2022blip}. It is
 labelled FT and kept apart from the main, zero-shot results.
+
+\subsection{Version 4: Dual-View Routing and Query-Adaptive Fusion}
+\label{sec:v4}
+v1--v3 use one set of fusion weights for every query, chosen for text queries. v4 makes the combination depend on
+the query, in two ways.
+
+\textbf{Dual views and routing by query modality.} Every item keeps two views: its image (dual-encoder image vector,
+grid crops) and its text view (generated captions, embedded both by the dual encoder's text tower and by BGE). A
+query is also given both views when it can have them: a text query has only a text view, while an image query is
+captioned on the fly by BLIP-large, so it gets a caption next to its image. Every stage-1 channel of v2/v3 compares
+one text side with one image side (query text vs.\ fused image vector, query text vs.\ captions in BGE space, query
+text vs.\ crops, BLIP-2 ITC), so the same score tensors serve both directions: for I\RA T the query image is scored
+against every sentence of the gallery with the transposed matrices, and the image's own generated captions act as
+its text view in BGE space. What changes with the direction is the routing table: the normalisation axis, the
+channel weights $(\alpha, w, g)$, the candidate pool $k$ and the reranker weights are chosen by CV separately for
+T\RA I and I\RA T, and the live retriever stores one table per route (\texttt{text}, \texttt{image},
+\texttt{image\_text}). Image queries are reranked with the same BLIP-2 ITM head, now scoring (sentence, query image)
+pairs, so the cross-encoder cache is shared by both directions.
+
+\textbf{Query-adaptive fusion.} Inside one route, the weights are still the same for all queries, although a channel
+can be confident for one query and useless for another (a caption channel helps when the query names objects, the
+image channel when it describes a scene). v4 therefore shifts each two-way fusion step by the relative confidence of
+the two channels for this query. With $z_a$, $z_b$ the z-normalised score rows of two channels and
+$m(z)=z_{(1)}-z_{(2)}$ the margin between the best and second-best candidate,
+\begin{equation}
+\begin{gathered}
+\operatorname{logit} g_q = \operatorname{logit} g + \tau\,\bigl(m(z_b)-m(z_a)\bigr),\\
+s_q=(1-g_q)\,z_a+g_q\,z_b ,
+\end{gathered}
+\label{eq:adaptive}
+\end{equation}
+where $g$ is the static weight from v2/v3 and $\tau\ge 0$ is chosen by CV from $\{0, 0.25, 0.5, 1, 2\}$. The
+encoder ensemble uses the same idea with weights $\operatorname{softmax}(\tau_e\, m(z_e))$ over the encoders instead
+of the plain mean. The margin needs no labels, no training and no extra model call; it is computed from the score
+rows that stage~1 already has. Because $\tau=0$ is in the grid, CV can fall back to the static chain, so v4 can only
+lose accuracy through CV noise. Stage~2 (BLIP-2, BLIP ITM-large, Qwen2.5-VL verification) is the v3 cascade, run on
+the adaptive ensemble; we also run it on the static ensemble so that v4 and v3 can be compared query by query.
 
 \subsection{Answer Generation}
 The top results (images with their captions, and text documents) are sent to a vision-language model
@@ -787,6 +841,7 @@ v2 L/14 + BLIP-2$^\dagger$                & ZS, COCO    & 89.9 & 98.3 & 99.2 \\
 \multicolumn{5}{l}{\emph{Ours v3 (+ SigLIP2, BLIP-L, Qwen2.5-VL verification)}} \\
 v3$^\dagger$                              & ZS, COCO$^\ast$ & \best{90.4} & 98.5 & 99.4 \\
 v3 + Flickr-trained BLIP-L$^\dagger$      & FT          & 90.3 & 98.5 & 99.4 \\
+v4 (adaptive, re-run)$^\dagger$           & ZS, COCO$^\ast$ & \best{90.4} & \best{98.6} & 99.4 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -795,7 +850,8 @@ v3 + Flickr-trained BLIP-L$^\dagger$      & FT          & 90.3 & 98.5 & 99.4 \\
 For I\RA T, early fusion leaves R@1 unchanged within $\pm$0.2 points (e.g.\ 79.3 vs.\ 79.1 for CLIP ViT-B/32 and
 89.2 vs.\ 89.2 for SigLIP). The query image's own caption adds little that its image vector does not
 already contain. Fusion helps when it moves documents closer to the query modality, which is the case
-for text queries.
+for text queries. These are v1 numbers with one caption view and no reranking; Section~\ref{sec:v4res} evaluates
+I\RA T with the full v4 system on both benchmarks.
 
 \subsection{End-to-End Evaluation of the Live System}
 \label{sec:live}
@@ -966,6 +1022,81 @@ fine-tuned on COCO) and significantly above the 4-encoder v2 stage (+0.88 R@1, C
 second cross-encoder and the VLM contribute (Table~\ref{tab:v3}).
 
 
+\subsection{Version 4: Results}
+\label{sec:v4res}
+v4 was run as one job per benchmark on an A100 (Flickr30k: 1\,h\,36\,min for T\RA I and 3\,min for I\RA T; COCO:
+4\,h\,54\,min and 38\,min), with the same 2-fold CV over images as before. For I\RA T the folds split the
+\emph{images}, so a query image and the sentences written for it are always in the same fold, and a query counts as
+correct at rank $k$ if any of its 5 reference sentences is in the top-$k$. The text queries (5000 / 25{,}010) and
+image queries (1000 / 5000) are the standard splits.
+
+\begin{table}[t]
+\centering
+\caption{I\RA T on Flickr30k 1K (1000 image queries, 5000 sentences) and COCO 5K (5000 image queries, 25{,}010
+sentences), 2-fold CV over images. Upper block: the v4 route for image queries, each row adding one step. Lower
+block: published results, numbers from~\cite{li2023blip2} (Table~5) and, for BEiT-3 on Flickr30k,
+\cite{wang2023beit3}. BLIP and BLIP-2 are fine-tuned on COCO and zero-shot on Flickr30k; BEiT-3 is fine-tuned on
+each dataset.}
+\label{tab:v4i2t}
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{l ccc ccc}
+\toprule
+& \multicolumn{3}{c}{Flickr30k 1K} & \multicolumn{3}{c}{COCO 5K} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+System & R@1 & R@5 & R@10 & R@1 & R@5 & R@10 \\
+\midrule
+SigLIP2 image only                 & 93.00 & 99.30 & 99.90 & 67.26 & 87.82 & 92.96 \\
++ caption view (hybrid)            & 93.80 & 99.50 & 99.90 & 69.90 & 89.06 & 94.04 \\
+4-enc.\ adaptive ensemble (stage 1)& 96.60 & 99.60 & \best{100.0} & 78.02 & 95.26 & 97.70 \\
++ BLIP-2 ITM                       & 97.20 & \best{100.0} & \best{100.0} & 85.12 & 96.38 & 97.94 \\
++ BLIP-L ITM (COCO)                & 97.20 & \best{100.0} & \best{100.0} & 85.38 & 96.62 & 98.02 \\
++ Qwen2.5-VL check (v4)            & 97.00 & \best{100.0} & \best{100.0} & 85.14 & 96.62 & 98.02 \\
+\midrule
+v3 chain (static ensemble)         & 96.70 & \best{100.0} & \best{100.0} & 85.10 & 96.58 & 98.06 \\
+SigLIP2 stage 1 + BLIP-2 ITM       & 97.60 & \best{100.0} & \best{100.0} & 85.30 & 96.68 & 98.32 \\
+BLIP-2 protocol, re-run            & 97.80 & \best{100.0} & \best{100.0} & -- & -- & -- \\
+\midrule
+BLIP ViT-L~\cite{li2022blip}       & 96.7 & \best{100.0} & \best{100.0} & 82.4 & 95.4 & 97.9 \\
+BLIP-2 ViT-g~\cite{li2023blip2}    & 97.6 & \best{100.0} & \best{100.0} & \best{85.4} & \best{97.0} & \best{98.5} \\
+BEiT-3 (FT)~\cite{wang2023beit3}   & \best{98.0} & \best{100.0} & \best{100.0} & 84.8 & 96.5 & 98.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Image\RA text (Table~\ref{tab:v4i2t}).} The routing makes the same pipeline usable for image queries without
+any new model, only new weights. Each stage helps as it did for text queries, with two differences. First, the
+caption view of the query image adds more on COCO (+2.6 R@1 for SigLIP2, and +2.2 to +7.6 for the other encoders)
+than on Flickr30k (+0.8): a generated caption turns the image query into a sentence that can be compared with the
+gallery sentences in BGE space. Second, the BLIP-2 ITC channel and the encoder ensemble give the largest stage-1
+gain (SigLIP2 78.40, ensemble 78.02 R@1 on COCO, against 69.90 for the hybrid), and the cross-encoder adds another
+7 points on COCO. The VLM check does not help for image queries: CV gave it weight 0 or 0.1, and the full v4 is
+0.2 R@1 below the cross-encoder rows. Our prompt asks whether an image matches a description, which suits ranking
+images for one sentence better than ranking five near-paraphrased reference sentences for one image.
+
+On COCO 5K the full v4 system reaches 85.1 / 96.6 / 98.0, above the published BEiT-3 (84.8) and level with BLIP-2
+ViT-g (85.4) at R@1; the variant that stops after the two cross-encoders (85.4) equals BLIP-2. Both published
+models are ahead at R@5 and R@10 (97.0 / 98.5 for BLIP-2). On Flickr30k all systems reach 100 at R@5, and R@1 is
+measured on only 1000 queries (one query is 0.1 point, standard error about 0.5). Here v4 gives 97.0 R@1, below
+the published BLIP-2 (97.6) and BEiT-3 (98.0) and below BLIP-2's protocol re-run in our code (97.8; difference
+$-0.8$, CI [$-1.7$, 0.1], $p=0.10$). A single SigLIP2 stage~1 with BLIP-2 reaches 97.6, so in this direction
+the ensemble and the extra steps do not pay off on Flickr30k. We therefore claim parity with BLIP-2 for I\RA T on
+COCO, not a new state of the art, and a small deficit on Flickr30k.
+
+\textbf{Query-adaptive fusion.} The adaptive weights change little. At stage~1 the adaptive ensemble is +0.12 R@1
+above the static ensemble for text queries on Flickr30k (CI [$-0.02$, 0.26], $p=0.10$), +0.00 on COCO, and
++0.3 / $-0.06$ for image queries. In the per-encoder chains CV picked $\tau>0$ in 19 of 32 folds, but the
+resulting changes range from $-0.30$ to $+0.42$ R@1 and only one is significant (CLIP L/14, T\RA I on Flickr30k,
++0.12, CI [0.02, 0.24]); with only two folds, a $\tau$ that wins on one fold can lose on the other. After the
+cascade, v4 and v3 are within 0.3 R@1 of each other on every benchmark and direction (T\RA I: 90.42 vs.\ 90.30 on
+Flickr30k, CI [$-0.22$, 0.48]; 69.08 vs.\ 69.14 on COCO, CI [$-0.18$, 0.05]; I\RA T: 97.0 vs.\ 96.7 and 85.14 vs.\
+85.10), and none of these differences is significant. In the live system (SigLIP2 store, the same 1000 text
+queries as before) v4 reaches 90.6 / 98.5 / 99.2 against 90.4 / 98.3 / 99.2 for v3, at the same cost (0.76\,s per
+query). The confidence margin costs nothing, but it does not add measurable accuracy on top of the fixed v2 chain.
+Our reading is that after the ITC channel is added the channels rarely disagree in a way that the margin of their
+top two scores can detect, and the cross-encoder corrects most of the remaining stage-1 mistakes anyway; a
+learned, per-query gate would need training data, which this project deliberately does not use. (The re-run of v3 gives 90.30 on Flickr30k instead of
+the 90.40 in Table~\ref{tab:v3}, because CV picked a slightly different VLM weight; both are within noise.)
+
 \subsection{Qualitative Example: Retrieval and Grounded Answering}
 Fig.~\ref{fig:qual} shows the four images retrieved for the query ``two dogs playing in the snow''; all four
 match the query. Given these images and the question ``What are the dogs in these photos doing, and what do
@@ -999,8 +1130,8 @@ Measured on an A100 without pauses, a live v2 query takes 22\,ms for stage~1 (11
 including 0.79M ITM pairs at about 375 pairs/s, took 41 minutes.
 
 \textbf{Scope of evaluation.} The quantitative study covers text\RA image and image\RA text retrieval on
-Flickr30k 1K and text\RA image retrieval on COCO 5K (v1 with one encoder and a sample of 1000 queries; v2 with
-all three encoders and all queries). Image + text queries (query fusion with $\beta$) are supported and demonstrated,
+Flickr30k 1K and COCO 5K (on COCO, v1 with one encoder and a sample of 1000 queries; v2--v4 with all encoders
+and all queries; image\RA text on COCO only in v4). Image + text queries (query fusion with $\beta$) are supported and demonstrated,
 but not measured, because Flickr30k has no composed queries; a benchmark such as CIRR would be needed. The
 online evaluation uses a 1000-query sample.
 
@@ -1016,6 +1147,10 @@ Flickr30k, +0.6 on COCO) should be read with this caveat, and it raises the cost
 \textbf{Transductive methods.} Normalising over the whole set of test queries (dual softmax) can raise R@1 but
 uses information a real system does not have at query time. We report it only as a labelled ablation
 (Table~\ref{tab:v2abl}); CB-Norm, which is part of our system, uses generated captions of the gallery only.
+
+\textbf{Image\RA text evaluation.} The v4 I\RA T results use 1000 (Flickr30k) and 5000 (COCO) image queries, so
+the Flickr30k numbers have a standard error of about 0.5 R@1, and we did not re-run BLIP-2's protocol on COCO. The
+VLM prompt was written for text queries and was not adapted to image queries.
 
 \textbf{No training.} All gains come from combining frozen models. Learning the fusion weights or a small
 fusion network on the Flickr30k training split, or fine-tuning the encoders, would likely improve the first
@@ -1046,6 +1181,9 @@ same code and level with the best fine-tuned model we compare with, and to 69.1 
 model. On Flickr30k, much of the R@1 level is already reached by the simpler v1 protocol with a SigLIP~2 encoder
 (90.04), whereas on COCO the full system is clearly ahead of that baseline (69.1 vs.\ 67.3). The VLM step is the
 most expensive per point of accuracy, so the cascade can stop after the cross-encoders when latency matters.
+v4 shows that the same components cover the other direction as well: with a caption view for the query image and
+routing by query modality, image\RA text retrieval reaches 85.1 R@1 on COCO 5K, level with BLIP-2, while
+query-adaptive channel weights based on score margins did not improve on fixed, cross-validated weights.
 
 \begin{thebibliography}{00}
 \bibitem{lewis2020rag} P. Lewis \emph{et al.}, ``Retrieval-augmented generation for knowledge-intensive NLP
