@@ -23,8 +23,21 @@ corrects this with a bank of *training* queries; we use the *generated* captions
 (BLIP-base and BLIP-large) as the bank, so no test query and no training data is touched:
   s'(q, g) = s(q, g) - rho / beta * L_g,   L_g = log mean_{b: img(b) != g} exp(beta * s(b, g)).
 
+v4 (--adaptive, --direction):
+  Dual-view scoring. Every channel above is a score between a text and an image that does not depend on which of
+  the two is the query: <E_T(t), v_F(g)>, <B(t), B(captions(g))>, max over crops of g, ITC. Image -> text search
+  (--direction i2t) therefore reuses the same score tensors, transposed: the query image is represented by its image
+  vector, its fused vector, its own generated captions (BGE channel: caption of the query vs. the candidate
+  sentence), its object tags and its crops, and only the normalisation axis and the CV-chosen weights change.
+  Weights are chosen separately per direction (a routing table). CB-Norm is off for i2t: its bank would be the
+  gallery images, which are the test queries.
+  Query-adaptive fusion: each two-way step (1-g) z(a) + g z(b) becomes (1-g_q) z(a) + g_q z(b) with
+  logit(g_q) = logit(g) + tau (m_q(b) - m_q(a)), m_q = top-1 minus top-2 z-score of the channel for query q, and the
+  encoder ensemble uses weights softmax(tau_e m_q). tau, tau_e are CV-picked from a grid containing 0 (= static).
+
 python scripts/experiments_v2.py --dataset flickr1k
 python scripts/experiments_v2.py --dataset coco5k --rerank-ks 16,32 --native-k 0
+python scripts/experiments_v2.py --dataset flickr1k --adaptive --tag _v4 [--direction i2t]
 """
 
 from __future__ import annotations
@@ -41,8 +54,8 @@ import torch
 
 from mmrag.config import load_config, resolve
 from mmrag.data import load_coco5k, load_flickr1k
-from mmrag.fusion import (apply_hubness, bank_log_normaliser, dual_softmax, early_fused_scores, l2norm,
-                          max_pool_by_owner, zscore_rows)
+from mmrag.fusion import (adaptive_mean, adaptive_mix, apply_hubness, bank_log_normaliser, dual_softmax,
+                          early_fused_scores, l2norm, max_pool_by_owner, zscore_rows)
 from mmrag.vector_store import UnifiedVectorStore
 
 FLORENCE = "florence-community/Florence-2-large"
@@ -56,6 +69,7 @@ SHORT_ENC = {"openai/clip-vit-base-patch32": "CLIP-B/32", "openai/clip-vit-large
 ALPHAS = [0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 1.0]
 WEIGHTS = [round(float(x), 2) for x in np.linspace(0, 1, 11)]
 HUB_GRID = [(b, r) for b in (10.0, 20.0, 50.0) for r in (0.0, 0.25, 0.5, 0.75, 1.0)]
+TAUS = [0.0, 0.25, 0.5, 1.0, 2.0]
 LOADERS = {"flickr1k": load_flickr1k, "coco5k": load_coco5k}
 
 
@@ -71,10 +85,31 @@ def auto_device(min_free_gb: float = 3.0) -> str:
     return "cuda" if free / 1e9 >= min_free_gb else "cpu"
 
 
+def positive_mask(gt: np.ndarray, n_cols: int) -> np.ndarray:
+    """(n_q, P) positive column ids padded with -1 -> boolean (n_q, n_cols) mask."""
+    m = np.zeros((len(gt), n_cols), bool)
+    r, c = np.nonzero(gt >= 0)
+    m[r, gt[r, c]] = True
+    return m
+
+
 def gt_rank(S: np.ndarray, gt: np.ndarray) -> np.ndarray:
-    """0-based rank of the ground-truth column in each row (ties count against the ground truth)."""
-    g = S[np.arange(len(S)), gt]
-    return (S > g[:, None]).sum(1) + (S == g[:, None]).sum(1) - 1
+    """0-based rank of the ground truth in each row (ties count against the ground truth).
+    gt is (n_q,) for one positive per query, or (n_q, P) padded with -1 for several (image -> text: the best-ranked
+    of an image's captions counts, as in the standard protocol)."""
+    if gt.ndim == 1:
+        g = S[np.arange(len(S)), gt]
+        return (S > g[:, None]).sum(1) + (S == g[:, None]).sum(1) - 1
+    pos = positive_mask(gt, S.shape[1])
+    g = np.where(pos, S, -np.inf).max(1)
+    return (S > g[:, None]).sum(1) + ((S == g[:, None]) & ~pos).sum(1)
+
+
+def in_topk(tk: np.ndarray, gt: np.ndarray) -> np.ndarray:
+    """Whether any positive of each row is among the candidate ids tk (n_q, K)."""
+    if gt.ndim == 1:
+        return (tk == gt[:, None]).any(1)
+    return (tk[:, :, None] == gt[:, None, :]).any((1, 2))
 
 
 def metrics_from_ranks(r: np.ndarray) -> dict[str, float]:
@@ -157,7 +192,15 @@ def main():
                     "Qwen/Qwen2.5-VL-7B-Instruct")
     ap.add_argument("--vlm-m", default="4,8", help="candidate counts M for VLM verification (CV-selected)")
     ap.add_argument("--vlm-batch", type=int, default=16)
+    ap.add_argument("--direction", choices=["t2i", "i2t"], default="t2i",
+                    help="t2i: text queries, image gallery; i2t: image queries, gallery of all test sentences")
+    ap.add_argument("--adaptive", action="store_true",
+                    help="v4: query-adaptive fusion (CV tau) in every encoder chain and in the encoder ensemble; the "
+                         "static v3 chain is kept and cascaded too, for a paired comparison")
     args = ap.parse_args()
+    i2t = args.direction == "i2t"
+    if i2t:
+        args.no_hub = True
 
     t_start = time.time()
     device = auto_device() if args.device == "auto" else args.device
@@ -172,14 +215,35 @@ def main():
     paths = [it["path"] for it in items]
     n_img = len(paths)
     q2img_all = np.asarray(q2img_all)
-    qsel = np.arange(len(queries_all))
+    n_txt = len(queries_all)
+    image_fold = np.random.default_rng(0).permutation(n_img) % 2
+    qsel = np.arange(n_img if i2t else n_txt)
     if args.max_queries and args.max_queries < len(qsel):
         qsel = np.sort(np.random.default_rng(0).choice(len(qsel), args.max_queries, replace=False))
-    queries = [queries_all[i] for i in qsel]
-    gt = q2img_all[qsel]
-    fold = (np.random.default_rng(0).permutation(n_img) % 2)[gt]
-    n_q = len(queries)
-    print(f"{args.dataset}: {n_img} images, {n_q} queries", flush=True)
+    if i2t:
+        caps_of = [np.flatnonzero(q2img_all == i) for i in range(n_img)]
+        width = max(len(c) for c in caps_of)
+        gt = np.full((len(qsel), width), -1, np.int64)
+        for r, i in enumerate(qsel):
+            gt[r, : len(caps_of[i])] = caps_of[i]
+        fold = image_fold[qsel]
+        tsel = np.arange(n_txt)
+    else:
+        gt = q2img_all[qsel]
+        fold = image_fold[gt]
+        tsel = qsel
+    n_q = len(qsel)
+    n_gal = n_txt if i2t else n_img
+
+    def orient(M):
+        """(texts tsel, images) score matrix -> (queries, gallery) for the current direction."""
+        return M if not i2t else np.ascontiguousarray(M.T[qsel])
+
+    def pkey(qi, c):
+        """(text index, image index) cache key of query row qi and gallery item c."""
+        return (int(qsel[qi]), int(c)) if not i2t else (int(c), int(qsel[qi]))
+
+    print(f"{args.dataset} [{args.direction}]: {n_img} images, {n_txt} sentences, {n_q} queries", flush=True)
 
     cache_dir = resolve(f"indexes/{args.dataset}_v2")
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -216,7 +280,7 @@ def main():
 
     caps_tag = "concat_" + "+".join(SHORT[c] for c in CAPS4)
     Qt_all = te_vecs(f"{args.dataset}_queries", queries_all)
-    Qt = Qt_all[qsel]
+    Qt = Qt_all[tsel]
     Ct = te_vecs(f"{args.dataset}_caps_{caps_tag}", concat)
     Bt = te_vecs(f"{args.dataset}_bank_{'+'.join(SHORT[c] for c in BANK_CAPS)}", bank_text)
     Gt = te_vecs(f"{args.dataset}_odtags", tags) if not args.no_tags else None
@@ -224,9 +288,9 @@ def main():
     te_model = None
 
     ch_eval, ch_bank = {}, {}
-    ch_eval["te"], ch_bank["te"] = Qt @ Ct.T, Bt @ Ct.T
+    ch_eval["te"], ch_bank["te"] = orient(Qt @ Ct.T), (None if i2t else Bt @ Ct.T)
     if Gt is not None:
-        ch_eval["tags"], ch_bank["tags"] = Qt @ Gt.T, Bt @ Gt.T
+        ch_eval["tags"], ch_bank["tags"] = orient(Qt @ Gt.T), (None if i2t else Bt @ Gt.T)
 
     rr = None
 
@@ -261,8 +325,8 @@ def main():
         if not p_bank.exists():
             np.save(p_bank, reranker().itc_text_embeds(bank_text, show_progress=True))
         Z = np.load(p_img).astype(np.float32)
-        X_eval = itc_matrix(np.load(p_txt)[qsel], Z)
-        X_bank = itc_matrix(np.load(p_bank), Z)
+        X_eval = orient(itc_matrix(np.load(p_txt)[tsel], Z))
+        X_bank = None if i2t else itc_matrix(np.load(p_bank), Z)
         del Z
         if use_itc:
             ch_eval["itc"], ch_bank["itc"] = X_eval, X_bank
@@ -296,9 +360,11 @@ def main():
             return np.load(p)
 
         Q_all = cached(f"v2_queries_{args.dataset}.npy", lambda: get_encoder().encode_texts(queries_all, show_progress=True))
-        Q = Q_all[qsel]
+        Q = Q_all[tsel]
         Bq = cached("v2_bank_queries.npy", lambda: get_encoder().encode_texts(bank_text, show_progress=True))
-        e = {"A": Q @ I.T, "B": Q @ C.T, "bA": Bq @ I.T, "bB": Bq @ C.T, "cos": (I * C).sum(1)}
+        e = {"A": orient(Q @ I.T), "B": orient(Q @ C.T), "cos": (I * C).sum(1)}
+        if not i2t:
+            e["bA"], e["bB"] = Bq @ I.T, Bq @ C.T
         if region_kinds:
             from mmrag.regions import encode_regions, region_path
             rp = region_path(store_dir, region_kinds)
@@ -315,11 +381,13 @@ def main():
                 return out
 
             all_mask = np.ones(len(own), bool)
-            e["R"], e["bR"] = pooled(Q, all_mask), pooled(Bq, all_mask)
+            e["R"] = orient(pooled(Q, all_mask))
+            if not i2t:
+                e["bR"] = pooled(Bq, all_mask)
             if len(region_kinds) > 1 and not args.no_region_ablation:
                 for kname, kid in (("grid", 0), ("od", 1)):
                     if kname in region_kinds:
-                        e[f"R_{kname}"] = pooled(Q, kind == kid)
+                        e[f"R_{kname}"] = orient(pooled(Q, kind == kid))
             print(f"{SHORT_ENC.get(enc_name, enc_name)}: {len(own)} region vectors "
                   f"({len(own) / n_img:.1f} per image)", flush=True)
         del encoder
@@ -335,21 +403,32 @@ def main():
             L_cache[k] = bank_log_normaliser(bank_fn(), bank_owner, beta)
         return L_cache[k]
 
+    def fused(e, rows, alpha):
+        """<text, norm(alpha v_I + (1-alpha) v_C)> for the query rows; the fused vector belongs to the image, which
+        is the gallery item in t2i and the query in i2t."""
+        if not i2t:
+            return early_fused_scores(e["A"][rows], e["B"][rows], e["cos"], alpha)
+        c = e["cos"][qsel][rows]
+        norm = np.sqrt(np.clip(alpha ** 2 + (1 - alpha) ** 2 + 2 * alpha * (1 - alpha) * c, 1e-12, None))
+        return ((alpha * e["A"][rows] + (1 - alpha) * e["B"][rows]) / norm[:, None]).astype(np.float32)
+
     def stage1(enc_name, P, rows, upto="all", region_key="R"):
-        """Score eval queries `rows` with params P. upto: hybrid|tags|regions|itc|all."""
+        """Score eval queries `rows` with params P. upto: hybrid|tags|regions|itc|all. P["tau"] > 0 makes every
+        two-way step query-adaptive (v4); tau = 0 reproduces the static v2/v3 chain exactly."""
         e = per_enc[enc_name]
         alpha, w = P["alpha"], P["w"]
         beta, rho = P.get("hub", (20.0, 0.0))
+        tau = P.get("tau", 0.0)
 
         def adj(S, key, bank_fn):
             if rho == 0:
                 return S
             return apply_hubness(S, hub_L((enc_name,) + key, bank_fn, beta), beta, rho)
 
-        F = early_fused_scores(e["A"][rows], e["B"][rows], e["cos"], alpha)
+        F = fused(e, rows, alpha)
         F = adj(F, ("F", alpha), lambda: early_fused_scores(e["bA"], e["bB"], e["cos"], alpha))
         T = adj(ch_eval["te"][rows], ("te",), lambda: ch_bank["te"])
-        s = (1 - w) * zscore_rows(F) + w * zscore_rows(T)
+        s = adaptive_mix(zscore_rows(F), zscore_rows(T), w, tau)
         order = ["tags", "regions", "itc"]
         stop = len(order) if upto == "all" else (order.index(upto) + 1 if upto in order else 0)
         for name in order[:stop]:
@@ -364,7 +443,7 @@ def main():
                 X = adj(ch_eval["itc"][rows], ("itc",), lambda: ch_bank["itc"])
             else:
                 continue
-            s = (1 - g) * zscore_rows(s) + g * zscore_rows(X)
+            s = adaptive_mix(zscore_rows(s), zscore_rows(X), g, tau)
         return s.astype(np.float32)
 
     rows_out, ranks_store, picks_out = [], {}, {}
@@ -381,14 +460,14 @@ def main():
         return m
 
     all_rows = np.ones(n_q, bool)
-    finals, v1_firsts = {}, {}
+    finals, v1_firsts, statics, ens_picks = {}, {}, {}, []
     for enc_name in encoders:
         E = SHORT_ENC.get(enc_name, slug(enc_name))
         e = per_enc[enc_name]
         grp = f"stage1 {E}"
         add(f"{E} image", e["A"], group=grp)
         cv = CV(fold, gt)
-        S, pk = cv.pick("alpha", ALPHAS, lambda P, m: early_fused_scores(e["A"][m], e["B"][m], e["cos"], P["alpha"]))
+        S, pk = cv.pick("alpha", ALPHAS, lambda P, m: fused(e, m, P["alpha"]))
         add(f"{E} early[multi]", S, extra=f"alpha={pk}", group=grp)
         cv = CV(fold, gt)
         S, pk = cv.pick("aw", list(itertools.product(ALPHAS, WEIGHTS)),
@@ -417,12 +496,24 @@ def main():
         if not args.no_hub:
             S, pk = cv.pick("hub", HUB_GRID, lambda P, m: stage1(enc_name, P, m))
             add(f"{E} +hub (CB-Norm)", S, extra=f"(beta,rho)={pk}", group=grp)
+        statics[E] = S
+        if args.adaptive:
+            S, pk = cv.pick("tau", TAUS, lambda P, m: stage1(enc_name, P, m))
+            add(f"{E} +adaptive (query-adaptive fusion)", S, extra=f"tau={pk}", group=grp)
         finals[E] = S
         picks_out[E] = cv.params
 
     if len(finals) > 1:
-        S_ens = np.mean([zscore_rows(S) for S in finals.values()], axis=0).astype(np.float32)
+        S_ens = adaptive_mean([zscore_rows(S) for S in statics.values()], 0.0)
         add(f"ensemble({'+'.join(finals)})", S_ens, extra="equal weights, no tuning", group="stage1 ensemble")
+        if args.adaptive:
+            zs = [zscore_rows(S) for S in finals.values()]
+            finals["ensemble static"] = S_ens
+            cve = CV(fold, gt)
+            S_ens, pk = cve.pick("tau_e", TAUS, lambda P, m: adaptive_mean([z[m] for z in zs], P["tau_e"]))
+            add("ensemble adaptive (v4)", S_ens, extra=f"tau_e={pk}", group="stage1 ensemble")
+            ens_picks.extend(cve.params)
+            del zs
         finals["ensemble"] = S_ens
     best_first_key = "ensemble" if "ensemble" in finals else next(iter(finals))
     add(f"{best_first_key} + dual-softmax [TRANSDUCTIVE, not comparable]",
@@ -462,8 +553,7 @@ def main():
         need = set()
         for tk in list(topk.values()) + ([native] if native is not None else []):
             for qi in range(n_q):
-                q0 = int(qsel[qi])
-                need.update((q0, int(i)) for i in tk[qi] if (q0, int(i)) not in known_p)
+                need.update(k for k in (pkey(qi, i) for i in tk[qi]) if k not in known_p)
         print(f"ITM pairs to score: {len(need)} (cached {len(known_p)})", flush=True)
         if need:
             by_img: dict[int, list[int]] = {}
@@ -488,7 +578,7 @@ def main():
 
         def itm_of(tk, which="p"):
             d = known_p if which == "p" else known_l
-            return np.array([[d[(int(qsel[qi]), int(i))] for i in tk[qi]] for qi in range(n_q)], np.float32)
+            return np.array([[d[pkey(qi, i)] for i in tk[qi]] for qi in range(n_q)], np.float32)
 
         def base_rank(S):
             return gt_rank(S, gt)
@@ -502,7 +592,7 @@ def main():
             X_k = zscore_rows(np.take_along_axis(X_eval, tkK, 1)) if (use_itc or args.native_k) else None
             F_k = zscore_rows(np.take_along_axis(S, tkK, 1))
             for K in ks:
-                rec = float(np.mean([gt[q] in tkK[q, :K] for q in range(n_q)]) * 100)
+                rec = float(in_topk(tkK[:, :K], gt).mean() * 100)
                 print(f"{name}: recall@{K} = {rec:.2f}", flush=True)
                 rows_out.append({"group": grp, "method": f"{name} recall@{K} (bound)", "R@1": np.nan, "R@5": np.nan,
                                  "R@10": rec, "RSUM": np.nan, "MRR": np.nan, "params": "upper bound of stage 2"})
@@ -562,8 +652,14 @@ def main():
         extra = [m for m in args.extra_rerankers.split(",") if m]
         ft = [m for m in args.ft_rerankers.split(",") if m] if args.dataset == "flickr1k" else []
         if extra or ft or args.vlm:
-            v3_cascade(args, chains, finals, topk, rerank_results, itm_of, X_eval, extra, ft, qsel, queries_all,
-                       paths, gt, fold, n_q, cache_dir, device, sleep_s, add, ranks_store, v3_info)
+            primary = "ensemble final" if "ensemble final" in chains else f"{next(iter(finals))} final"
+            runs = [(primary, "v4" if args.adaptive else "v3", v3_info)]
+            if args.adaptive and "ensemble static final" in chains:
+                v3_info["static"] = {}
+                runs.append(("ensemble static final", "v3", v3_info["static"]))
+            for cname, prefix, info in runs:
+                v3_cascade(args, cname, prefix, chains, topk, rerank_results, itm_of, X_eval, extra, ft, pkey,
+                           queries_all, paths, gt, fold, n_q, cache_dir, device, sleep_s, add, ranks_store, info)
 
     sig = {}
     ours = [k for k in ranks_store if k.startswith("ensemble final -> rerank ITM+ITC")] or \
@@ -573,20 +669,34 @@ def main():
         for ref in [k for k in ranks_store if "(v1 protocol)" in k or k.startswith("BLIP-2 protocol")]:
             sig[f"{ours[0]} vs {ref}"] = paired_bootstrap(ranks_store[ref], ranks_store[ours[0]])
             print(f"significance: {ours[0]} vs {ref}: {sig[f'{ours[0]} vs {ref}']}", flush=True)
-    for v3_key in [k for k in ranks_store if k.startswith("v3 ")]:
-        for ref in [k for k in ranks_store if k == (ours[0] if ours else None) or k.startswith("BLIP-2 protocol")]:
+    static_ours = "ensemble static final -> rerank ITM+ITC"
+    for v3_key in [k for k in ranks_store if k.startswith(("v3 ", "v4 "))]:
+        refs = [k for k in ranks_store if k == (ours[0] if ours else None) or k.startswith("BLIP-2 protocol")
+                or (k == static_ours and v3_key.startswith("v3 "))
+                or (v3_key.startswith("v4 ") and k == "v3 " + v3_key[3:])]
+        for ref in refs:
             sig[f"{v3_key} vs {ref}"] = paired_bootstrap(ranks_store[ref], ranks_store[v3_key])
             print(f"significance: {v3_key} vs {ref}: {sig[f'{v3_key} vs {ref}']}", flush=True)
+    ens_static = [k for k in ranks_store if k.startswith("ensemble(")]
+    if "ensemble adaptive (v4)" in ranks_store and ens_static:
+        k = f"ensemble adaptive (v4) vs {ens_static[0]}"
+        sig[k] = paired_bootstrap(ranks_store[ens_static[0]], ranks_store["ensemble adaptive (v4)"])
+        print(f"significance: {k}: {sig[k]}", flush=True)
+    for E in picks_out:
+        a, s = f"{E} +adaptive (query-adaptive fusion)", (f"{E} +hub (CB-Norm)" if not args.no_hub else f"{E} +itc")
+        if a in ranks_store and s in ranks_store:
+            sig[f"{a} vs {s}"] = paired_bootstrap(ranks_store[s], ranks_store[a])
 
     import pandas as pd
 
     out_t, out_j = resolve("results/tables"), resolve("results/json")
     out_t.mkdir(parents=True, exist_ok=True)
     out_j.mkdir(parents=True, exist_ok=True)
-    name = f"{args.dataset}_v2{args.tag}"
+    name = f"{args.dataset}_v2{args.tag}" + ("_i2t" if i2t else "")
     df = pd.DataFrame(rows_out)
     df.to_csv(out_t / f"{name}.csv", index=False)
-    header = (f"v2 experiments on {args.dataset}: {n_img} images, {n_q} text queries; encoders {encoders}; "
+    qdesc = f"{n_q} image queries over {n_gal} sentences (image -> text)" if i2t else f"{n_q} text queries"
+    header = (f"v2 experiments on {args.dataset}: {n_img} images, {qdesc}; encoders {encoders}; "
               f"reranker {args.reranker}; K grid {ks}; regions {region_kinds}; 2-fold CV over images (seed 0).\n\n")
     (out_t / f"{name}.md").write_text(header + df.to_markdown(index=False, floatfmt=".2f") + "\n", encoding="utf-8")
 
@@ -595,7 +705,8 @@ def main():
         return {"fused": (1 - w) * (1 - gt_) * (1 - gr) * (1 - gi), "te_caption": w * (1 - gt_) * (1 - gr) * (1 - gi),
                 "te_tags": gt_ * (1 - gr) * (1 - gi), "region": gr * (1 - gi), "itc": gi}
 
-    summary = {"dataset": args.dataset, "n_images": n_img, "n_queries": n_q, "encoders": encoders,
+    summary = {"dataset": args.dataset, "direction": args.direction, "adaptive": args.adaptive,
+               "ensemble_picks": ens_picks, "n_images": n_img, "n_queries": n_q, "encoders": encoders,
                "encoder_short": {SHORT_ENC.get(e, slug(e)): e for e in encoders},
                "reranker": args.reranker, "rerank_ks": ks, "regions": region_kinds,
                "metrics": {r["method"]: {k: r[k] for k in ("R@1", "R@5", "R@10", "RSUM", "MRR")} for r in rows_out},
@@ -671,13 +782,14 @@ def score_vlm(model, pairs, queries_all, paths, cache_dir, device, sleep_s, batc
     return known
 
 
-def v3_cascade(args, chains, finals, topk, rerank_results, itm_of, X_eval, extra, ft, qsel, queries_all, paths, gt,
-               fold, n_q, cache_dir, device, sleep_s, add, ranks_store, v3_info):
+def v3_cascade(args, cname, prefix, chains, topk, rerank_results, itm_of, X_eval, extra, ft, pkey, queries_all, paths,
+               gt, fold, n_q, cache_dir, device, sleep_s, add, ranks_store, v3_info):
     """v2 stage 2 -> + extra cross-encoders (greedy CV) -> [+ FT cross-encoder] -> VLM yes/no on the top-M (CV M, weight).
 
-    Runs on the ensemble chain, fixed in advance. Every step starts from the per-fold picks of the previous step,
-    exactly like the stage-1 chain, and every weight grid contains 0."""
-    cname = "ensemble final" if "ensemble final" in chains else f"{next(iter(finals))} final"
+    Runs on the chain `cname` (the ensemble, fixed in advance). Every step starts from the per-fold picks of the
+    previous step, exactly like the stage-1 chain, and every weight grid contains 0. Result rows are labelled
+    `prefix` (v3 for the static chain, v4 for the query-adaptive one). Cache keys are (text index, image index)
+    pairs, so t2i and i2t share the cross-encoder and VLM caches."""
     key2 = next(k for k in (f"{cname} -> rerank ITM+ITC", f"{cname} -> rerank ITM") if k in rerank_results)
     cand = topk[cname]
     Kmax = cand.shape[1]
@@ -685,8 +797,7 @@ def v3_cascade(args, chains, finals, topk, rerank_results, itm_of, X_eval, extra
     Pi = itm_of(cand)
     F = np.take_along_axis(chains[cname], cand, 1)
     X = np.take_along_axis(X_eval, cand, 1)
-    q0 = qsel[:, None].repeat(Kmax, 1)
-    pairs_all = list(zip(q0.ravel().tolist(), cand.ravel().tolist()))
+    pairs_all = [pkey(qi, c) for qi in range(n_q) for c in cand[qi]]
     feats = {}
     for model in extra + ft:
         known = score_cross_encoder(model, pairs_all, queries_all, paths, cache_dir, device, sleep_s, args.itm_batch)
@@ -739,7 +850,7 @@ def v3_cascade(args, chains, finals, topk, rerank_results, itm_of, X_eval, extra
             out[other] = ranks_for(params[f], other)
         return out
 
-    grp = f"v3 cascade on {cname}"
+    grp = f"{prefix} cascade on {cname}"
     add(f"{cname} -> v2 stage 2 (recomputed)", ranks=compose(), extra=f"picks={rerank_results[key2]}", group=grp)
 
     def vlm_step(label, models_on):
@@ -750,16 +861,14 @@ def v3_cascade(args, chains, finals, topk, rerank_results, itm_of, X_eval, extra
         for f in (0, 1):
             P = {k: v for k, v in params[f].items() if k not in ("gv", "M")}
             order = np.argsort(-pre_vlm(P, np.ones(n_q, bool)), axis=1)[:, : max(Ms)]
-            pos = order
-            need.update(zip(np.repeat(qsel, pos.shape[1]).tolist(), np.take_along_axis(cand, pos, 1).ravel().tolist()))
+            top = np.take_along_axis(cand, order, 1)
+            need.update(pkey(qi, c) for qi in range(n_q) for c in top[qi])
         known = score_vlm(args.vlm, need, queries_all, paths, cache_dir, device, sleep_s, args.vlm_batch)
-        qidx = {q: r for r, q in enumerate(qsel.tolist())}
-        for (q, i), v in known.items():
-            r = qidx.get(q)
-            if r is not None:
-                hit = np.flatnonzero(cand[r] == i)
-                if len(hit):
-                    V[r, hit[0]] = v
+        for qi in range(n_q):
+            for j, c in enumerate(cand[qi]):
+                v = known.get(pkey(qi, c))
+                if v is not None:
+                    V[qi, j] = v
         grid = [(M, g) for M in Ms for g in WEIGHTS]
         for f in (0, 1):
             m = fold == f
@@ -772,10 +881,11 @@ def v3_cascade(args, chains, finals, topk, rerank_results, itm_of, X_eval, extra
     for j, model in enumerate(extra):
         r, pk = pick(f"x{j}", WEIGHTS)
         add(f"{cname} -> + {model.split('/')[-1]}", ranks=r, extra=f"w={pk}", group=grp)
-    final_zs = vlm_step(f"v3 (zero-shot protocol): + VLM {args.vlm.split('/')[-1]}", extra) if args.vlm else None
+    if not args.vlm and not extra:
+        add(f"{prefix} (zero-shot protocol)", ranks=compose(), group=grp)
+    final_zs = vlm_step(f"{prefix} (zero-shot protocol): + VLM {args.vlm.split('/')[-1]}", extra) if args.vlm else None
     if final_zs is None and extra:
-        ranks_store["v3 (zero-shot protocol)"] = compose()
-        add("v3 (zero-shot protocol)", ranks=ranks_store["v3 (zero-shot protocol)"], group=grp)
+        add(f"{prefix} (zero-shot protocol)", ranks=compose(), group=grp)
     v3_info["zero_shot"] = [dict(p) for p in params]
     if ft:
         for f in (0, 1):
@@ -785,9 +895,9 @@ def v3_cascade(args, chains, finals, topk, rerank_results, itm_of, X_eval, extra
             r, pk = pick(f"x{j}", WEIGHTS)
             add(f"{cname} -> + {model.split('/')[-1]} [FT on {args.dataset}]", ranks=r, extra=f"w={pk}", group=grp)
         if args.vlm:
-            vlm_step(f"v3 (FT protocol): + VLM {args.vlm.split('/')[-1]}", extra + ft)
+            vlm_step(f"{prefix} (FT protocol): + VLM {args.vlm.split('/')[-1]}", extra + ft)
         else:
-            add("v3 (FT protocol)", ranks=compose(), group=grp)
+            add(f"{prefix} (FT protocol)", ranks=compose(), group=grp)
         v3_info["ft"] = [dict(p) for p in params]
     v3_info["chain"] = cname
     v3_info["models"] = {"extra": extra, "ft": ft, "vlm": args.vlm}
@@ -796,12 +906,20 @@ def v3_cascade(args, chains, finals, topk, rerank_results, itm_of, X_eval, extra
 def rerank_ranks_sub(comb: np.ndarray, tk: np.ndarray, gt: np.ndarray, base: np.ndarray) -> np.ndarray:
     """Rank of gt after reordering the top-k candidates `tk` by `comb`; queries whose gt is outside keep `base`.
     `base` must be the gt rank under the first-stage score, which is >= k whenever gt is outside the top-k."""
-    inside = tk == gt[:, None]
+    if gt.ndim == 1:
+        inside = tk == gt[:, None]
+        has = inside.any(1)
+        gpos = inside.argmax(1)
+        cg = comb[np.arange(len(comb)), gpos]
+        earlier = np.arange(tk.shape[1])[None, :] < gpos[:, None]
+        r_in = (comb > cg[:, None]).sum(1) + ((comb == cg[:, None]) & earlier).sum(1)
+        return np.where(has, r_in, np.maximum(base, tk.shape[1]))
+    inside = (tk[:, :, None] == gt[:, None, :]).any(-1)
     has = inside.any(1)
-    gpos = inside.argmax(1)
-    cg = comb[np.arange(len(comb)), gpos]
+    cg = np.where(inside, comb, -np.inf).max(1)
+    gpos = (inside & (comb == cg[:, None])).argmax(1)
     earlier = np.arange(tk.shape[1])[None, :] < gpos[:, None]
-    r_in = (comb > cg[:, None]).sum(1) + ((comb == cg[:, None]) & earlier).sum(1)
+    r_in = (comb > cg[:, None]).sum(1) + ((comb == cg[:, None]) & earlier & ~inside).sum(1)
     return np.where(has, r_in, np.maximum(base, tk.shape[1]))
 
 

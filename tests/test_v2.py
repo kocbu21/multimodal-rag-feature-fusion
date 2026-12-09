@@ -99,6 +99,57 @@ def test_cv_never_uses_tuning_fold_for_reporting():
     assert np.all(S[np.arange(n_q), gt] == 1.0)
 
 
+def test_adaptive_fusion_reduces_to_static_and_follows_confidence():
+    from mmrag.fusion import adaptive_mean, adaptive_mix, top_margin, zscore_rows
+
+    a, b = zscore_rows(rng.normal(size=(30, 20))), zscore_rows(rng.normal(size=(30, 20)))
+    assert np.allclose(adaptive_mix(a, b, 0.3, 0.0), 0.7 * a + 0.3 * b)
+    assert np.allclose(adaptive_mix(a, b, 0.0, 2.0), a) and np.allclose(adaptive_mix(a, b, 1.0, 2.0), b)
+    assert np.allclose(adaptive_mean([a, b], 0.0), (a + b) / 2)
+    assert np.allclose(top_margin(np.array([[1.0, 5.0, 3.0]])), [2.0])
+    a2, b2 = np.zeros((1, 5)), np.array([[4.0, 0.0, 0.0, 0.0, 0.0]])
+    a2[0, :2] = 1.0
+    gq = (adaptive_mix(a2, b2, 0.5, 1.0) - a2) / (b2 - a2 + 1e-12)
+    assert gq[0, 0] > 0.5
+    w = adaptive_mean([a2, b2], 1.0)
+    assert np.isclose(w[0, 0], (a2[0, 0] + np.exp(4.0) * b2[0, 0]) / (1 + np.exp(4.0)))
+
+
+def test_multi_positive_ranks_match_reference():
+    """Image -> text: an image has several correct sentences; its rank is that of the best-ranked one."""
+    from experiments_v2 import gt_rank, in_topk, metrics_from_ranks, rerank_ranks_sub
+
+    n_q, n, P = 150, 60, 5
+    S = rng.normal(size=(n_q, n)).astype(np.float32)
+    gt = np.stack([rng.choice(n, P, replace=False) for _ in range(n_q)])
+    gt[::7, -1] = -1
+    pos = [set(int(x) for x in row if x >= 0) for row in gt]
+    ref = retrieval_metrics(S, pos)
+    got = metrics_from_ranks(gt_rank(S, gt))
+    for k in ("R@1", "R@5", "R@10", "MRR"):
+        assert np.isclose(ref[k], got[k]), k
+    K = 12
+    tk = np.argsort(-S, 1)[:, :K]
+    assert np.array_equal(in_topk(tk, gt), np.array([bool(pos[q] & set(tk[q].tolist())) for q in range(n_q)]))
+    comb = rng.normal(size=(n_q, K)).astype(np.float32)
+    got = rerank_ranks_sub(comb, tk, gt, gt_rank(S, gt))
+    for q in range(n_q):
+        order = list(tk[q][np.argsort(-comb[q], kind="stable")]) + [i for i in np.argsort(-S[q]) if i not in tk[q]]
+        assert got[q] == min(order.index(p) for p in pos[q]), q
+    tied = rerank_ranks_sub(np.zeros_like(comb), tk, gt, gt_rank(S, gt))
+    assert np.array_equal(tied, gt_rank(S, gt))
+
+
+def test_live_list_fusion_tau():
+    from mmrag.fusion import fuse_ranked_lists, list_margin
+
+    sharp, flat = [(0, 1.0), (1, 0.1), (2, 0.0)], [(1, 0.5), (0, 0.45), (2, 0.4)]
+    assert list_margin([s for _, s in sharp]) > list_margin([s for _, s in flat])
+    static = fuse_ranked_lists({"a": flat, "b": sharp}, method="weighted", weights={"a": 2.0, "b": 1.0})
+    adapt = fuse_ranked_lists({"a": flat, "b": sharp}, method="weighted", weights={"a": 2.0, "b": 1.0}, tau=1.0)
+    assert static[0][0] == 1 and adapt[0][0] == 0
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:

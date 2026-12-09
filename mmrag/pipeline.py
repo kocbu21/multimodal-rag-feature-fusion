@@ -39,5 +39,11 @@ def load_retriever(store_dir: str, cfg: dict, rerank: bool | None = None) -> Mul
             from .vlm_scorer import VLMScorer
             vlm = (VLMScorer(v["name"], device, sleep_s=sleep_s), int(v.get("top_m", 8)), float(v["weight"]))
 
+    query_captioner = None
+    qc = ((cfg["fusion"].get("routes") or {}).get("image") or {}).get("query_captioner")
+    if qc:
+        from .captioner import Captioner
+        query_captioner = Captioner(qc, device, batch_size=1, sleep_s=sleep_s)
+
     return MultimodalRetriever(store, build_encoder(cfg), cfg, text_embedder=text_embedder, reranker=reranker,
-                               extra_rerankers=extra, vlm=vlm)
+                               extra_rerankers=extra, vlm=vlm, query_captioner=query_captioner)

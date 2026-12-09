@@ -78,11 +78,20 @@ def rrf_fusion(scores: Sequence[np.ndarray] | Mapping[str, np.ndarray], k: int =
     return out
 
 
+def list_margin(scores: Sequence[float]) -> float:
+    """Top-1 minus top-2 score of one ranked list, in units of the list's standard deviation."""
+    v = np.sort(np.asarray(scores, dtype=np.float64))[::-1]
+    if len(v) < 2:
+        return 0.0
+    return float((v[0] - v[1]) / max(v.std(), 1e-12))
+
+
 def fuse_ranked_lists(lists: Mapping[str, list[tuple[int, float]]], method: str = "rrf", k: int = 60,
-                      weights: Mapping[str, float] | None = None) -> list[tuple[int, float]]:
+                      weights: Mapping[str, float] | None = None, tau: float = 0.0) -> list[tuple[int, float]]:
     """Fuse top-k lists [(item_row, score), ...] coming from different indexes.
 
-    Used online, where only the top candidates of each index are available.
+    Used online, where only the top candidates of each index are available. With tau > 0 the weight of each list
+    is multiplied by exp(tau * margin) (query-adaptive fusion: a list that singles out one item counts more).
     """
     weights = weights or {}
     agg: dict[int, float] = {}
@@ -90,6 +99,8 @@ def fuse_ranked_lists(lists: Mapping[str, list[tuple[int, float]]], method: str 
         if not hits:
             continue
         w = weights.get(name, 1.0)
+        if tau and method == "weighted":
+            w *= float(np.exp(tau * min(list_margin([s for _, s in hits]), 10.0)))
         if method == "rrf":
             for rank, (row, _) in enumerate(hits):
                 agg[row] = agg.get(row, 0.0) + w / (k + rank + 1.0)
@@ -108,6 +119,38 @@ def early_fused_scores(A: np.ndarray, B: np.ndarray, cos_ic: np.ndarray, alpha: 
     without materialising the fused vectors (cheap to sweep alpha on large galleries)."""
     norm = np.sqrt(np.clip(alpha ** 2 + (1 - alpha) ** 2 + 2 * alpha * (1 - alpha) * cos_ic, 1e-12, None))
     return ((alpha * A + (1 - alpha) * B) / norm[None, :]).astype(np.float32)
+
+
+def top_margin(z: np.ndarray) -> np.ndarray:
+    """Per-row gap between the best and the second-best score. On z-normalised rows this measures how sharply a
+    channel singles out one candidate for this query; it is used as the channel's per-query confidence."""
+    if z.shape[1] < 2:
+        return np.zeros(len(z), np.float32)
+    part = np.partition(z, -2, axis=1)[:, -2:]
+    return (part[:, 1] - part[:, 0]).astype(np.float32)
+
+
+def adaptive_mix(a_z: np.ndarray, b_z: np.ndarray, g: float, tau: float) -> np.ndarray:
+    """Query-adaptive two-way fusion of z-normalised score matrices:
+        (1 - g_q) a + g_q b,   logit(g_q) = logit(g) + tau * (margin(b)_q - margin(a)_q).
+    The channel that is more confident for this query gets more weight. tau = 0 (or g in {0, 1}) is the fixed
+    weight g, so a cross-validated tau grid that contains 0 can always fall back to static fusion."""
+    if tau == 0 or g <= 0 or g >= 1:
+        return (1 - g) * a_z + g * b_z
+    lg = np.log(g / (1 - g)) + tau * (top_margin(b_z) - top_margin(a_z))
+    gq = (1.0 / (1.0 + np.exp(-lg))).astype(np.float32)[:, None]
+    return (1 - gq) * a_z + gq * b_z
+
+
+def adaptive_mean(zs: Sequence[np.ndarray], tau: float) -> np.ndarray:
+    """Per-query weighted mean of z-normalised score matrices with weights softmax_k(tau * margin_k(q)).
+    tau = 0 is the plain mean (the equal-weight ensemble)."""
+    if tau == 0:
+        return np.mean(zs, axis=0).astype(np.float32)
+    m = np.stack([top_margin(z) for z in zs])
+    w = np.exp(tau * (m - m.max(0, keepdims=True)))
+    w /= w.sum(0, keepdims=True)
+    return sum(w[k][:, None] * z for k, z in enumerate(zs)).astype(np.float32)
 
 
 def max_pool_by_owner(scores: np.ndarray, owner: np.ndarray, n_items: int, fill: float = -1.0) -> np.ndarray:
