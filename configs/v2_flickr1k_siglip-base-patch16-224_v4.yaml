@@ -1,0 +1,25 @@
+fusion:
+  alpha: 0.875
+  full_weights:
+    fused: 0.225
+    te_caption: 0.075
+    te_tags: 0.0
+    region: 0.2
+    itc: 0.5
+  hub_beta: 10.0
+  hub_rho: 0.0
+  adaptive_tau: 0.0
+  routes:
+    image:
+      query_captioner: Salesforce/blip-image-captioning-large
+      query_alpha: 0.975
+      weights:
+        text: 0.85
+        te_text: 0.15
+      adaptive_tau: 0.25
+      rerank_k: 64
+      rerank_weight: 0.95
+reranker:
+  top_k: 32
+  weight: 0.85
+  itc_weight: 0.0
