@@ -1,0 +1,568 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,calc,backgrounds}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\captionsetup{font=small,labelfont=bf}
+\setlist{itemsep=2pt,topsep=4pt}
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.6}\renewcommand{\textfraction}{0.08}
+\renewcommand{\floatpagefraction}{0.85}\setcounter{topnumber}{3}\setcounter{totalnumber}{5}
+
+\newcommand{\RA}{\ensuremath{\rightarrow}}
+\newcommand{\best}[1]{\textbf{#1}}
+\newcommand{\idBurak}{[Student ID]}
+\newcommand{\idAhmet}{504261524}
+
+\title{BLG 506E -- Computer Vision\\Term Project Interim Report\\[0.5em]\large Enhancing Cross-Modal Retrieval in
+Multimodal RAG through Visual-Textual Feature Fusion}
+\author{%
+\begin{tabular}{c@{\qquad}c}
+Burak Efe Ko\c{c} & Ahmet \"Onder \"Onl\"u\\
+\idBurak & \idAhmet\\
+\small\texttt{kocbu21@itu.edu.tr} & \small\texttt{onlu26@itu.edu.tr}
+\end{tabular}}
+\date{December 13, 2026, at 23:59}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+\textbf{Problem.} Retrieval-augmented generation (RAG)~\cite{lewis2020rag} grounds a language model in documents
+fetched from an external store. In \emph{multimodal} RAG~\cite{chen2022murag} the store also contains images, and a
+question written in natural language must be matched with the right image before any answer can be generated. If the
+retriever misses the image, the generator cannot recover, so the quality of cross-modal retrieval is an upper bound on
+the quality of the whole system. The same holds in the other direction: when the user provides an image, the system
+must find the texts that describe it.
+
+\textbf{Motivation.} Cross-modal retrieval is usually done with a dual encoder such as CLIP~\cite{radford2021clip} or
+SigLIP~\cite{zhai2023siglip}, which maps images and texts into one embedding space. Dual encoders are fast and
+index-friendly, but they compress an image into a single vector and leave a gap between the image and text regions of
+the space~\cite{liang2022gap}. Cross-attention models such as BLIP-2~\cite{li2023blip2} and BEiT-3~\cite{wang2023beit3}
+are far more accurate but require large-scale task-specific training and are too slow to score a whole gallery. A
+natural middle ground is to \emph{describe every image with text} (captions, object tags) and to \emph{fuse} visual
+and textual features, so that a text query can be compared with text and an image query with images. How this fusion
+should be done, and how far it can go without training any model, is the question of this project.
+
+\textbf{Objectives.} The project has four objectives:
+\begin{enumerate}[label=\textbf{O\arabic*.}]
+\item Build a complete multimodal RAG pipeline around a \emph{unified vector database} that stores, for every item,
+an image view (image and region embeddings) and a text view (generated captions and their embeddings) under shared IDs.
+\item Measure which visual-textual fusion strategies actually improve retrieval: early vs.\ late fusion, caption
+quality and number, a dedicated text-embedding space, region features, and cross-attention reranking.
+\item Reach the accuracy of state-of-the-art vision-language models (BLIP-2, BEiT-3) on standard benchmarks using only
+frozen, publicly available models and cross-validated fusion weights, with no training or fine-tuning.
+\item Design an architecture whose fusion adapts to the query modality (text\RA image, image\RA text, image+text) and,
+as an original contribution, test whether the fusion weights can adapt to each individual query.
+\end{enumerate}
+
+\textbf{Scope and current status.} We evaluate on the two standard cross-modal retrieval benchmarks, Flickr30k
+1K~\cite{young2014flickr,karpathy2015deep} and MS-COCO 5K~\cite{lin2014coco}, in both directions. The system has been
+developed in four versions (v1--v4); all four are implemented, and all experiments reported here are complete and were
+run on an NVIDIA A100 80\,GB GPU. On Flickr30k our text\RA image R@1 is \textbf{90.42}, significantly above BLIP-2's
+retrieval protocol re-run in our code (+0.98, $p=0.004$) and level with BEiT-3 fine-tuned on Flickr30k (90.3); on
+COCO 5K it is \textbf{69.08}, above the published BLIP-2 (68.3) and BEiT-3 (67.2) results. For image\RA text on COCO we
+match BLIP-2 at R@1 (85.1--85.4 vs.\ 85.4). Section~\ref{sec:future} lists what remains for the final report.
+
+\section{Related Work}
+\textbf{Dual encoders.} CLIP~\cite{radford2021clip} and ALIGN~\cite{jia2021align} learn a shared image--text space
+from hundreds of millions of web pairs with a contrastive loss; SigLIP~\cite{zhai2023siglip} and SigLIP~2
+\cite{tschannen2025siglip2} replace the softmax with a sigmoid loss and improve zero-shot retrieval. They encode the
+gallery once and support fast nearest-neighbour search (we use FAISS~\cite{johnson2019faiss}), but a single vector per
+image loses details and relations. Liang et al.~\cite{liang2022gap} show that the image and text embeddings occupy
+separate cones (the \emph{modality gap}), which motivates bringing the two sides closer, e.g.\ through captions.
+
+\textbf{Cross-attention matching.} ALBEF~\cite{li2021albef}, BLIP~\cite{li2022blip} and BLIP-2~\cite{li2023blip2} add
+an image--text matching (ITM) head in which text tokens attend to image patches. Because ITM must run once per
+(query, image) pair, these models retrieve in two stages: their own contrastive (ITC) head selects the top-$k$
+candidates ($k=128$ for BLIP-2) and the ITM head reranks them. BEiT-3~\cite{wang2023beit3} is a 1.9B-parameter
+multiway transformer and holds the strongest fine-tuned results among the models we compare with. These models are the
+benchmarks we compare against; we use their public checkpoints as \emph{frozen} components.
+
+\textbf{Captions and region features for retrieval.} Region features from object detectors were central to earlier
+matching models (bottom-up attention~\cite{anderson2018bottomup}, SCAN~\cite{lee2018scan}, OSCAR~\cite{li2020oscar}).
+Modern captioners (BLIP, Florence-2~\cite{xiao2024florence}) produce detailed descriptions that can be embedded with a
+sentence-embedding model such as BGE~\cite{xiao2023bge}. Score fusion of several rankers goes back to early/late
+fusion in multimedia retrieval~\cite{snoek2005fusion} and reciprocal rank fusion~\cite{cormack2009rrf}.
+
+\textbf{Hubness and VLM verifiers.} Some gallery items (hubs) are close to many queries~\cite{radovanovic2010hubs}.
+Inverted softmax~\cite{smith2017invsoftmax} and QB-Norm~\cite{bogolin2022qbnorm} correct them with a bank of
+training queries, dual softmax~\cite{cheng2021camoe} with the test queries themselves (transductive).
+VQAScore~\cite{lin2024vqascore} scores image--text alignment by the probability that a VLM answers ``Yes'' to a
+question built from the text.
+
+\textbf{How this work differs.} Existing high-accuracy systems obtain their accuracy by \emph{training} a single large
+model. We instead ask how far a carefully fused combination of frozen models (dual encoders, captioners, a text
+embedder, cross-encoders and a VLM) can go, with every weight selected by cross-validation. Two components are, to our
+knowledge, new: \emph{caption-bank hubness normalisation}, a hubness correction that uses the gallery's own generated
+captions as the query bank and therefore needs neither training nor test queries, and \emph{dual-view routing with
+query-adaptive fusion}, which reuses one set of score channels for every query modality and re-weights them per query.
+
+\section{Proposed Method}
+\subsection{Overview}
+Figure~\ref{fig:arch} shows the final (v4) architecture. At indexing time every image is turned into two
+\emph{views}. The \textbf{image view} consists of the image embeddings of four dual encoders (CLIP ViT-B/32, CLIP
+ViT-L/14, SigLIP-B/16, SigLIP~2 So400m/14), embeddings of five grid crops, and the 32 Q-Former embeddings of the BLIP-2
+contrastive head. The \textbf{text view} consists of four generated caption sets (BLIP-base, BLIP-large, and two
+Florence-2-large detail levels, 7 to 91 words on average), embedded both by each dual encoder's text tower and by the
+BGE sentence embedder. All vectors are $\ell_2$-normalised and stored in FAISS inner-product indexes with shared IDs and
+metadata. At query time a \textbf{router} picks the fusion recipe for the query modality, a \textbf{first stage} fuses
+several cheap similarity channels into a candidate list, and a \textbf{second stage} reorders the top candidates with
+progressively more expensive cross-attention models. The retrieved images (with captions) are passed to a
+vision-language model that answers the user's question with source citations.
+
+\begin{figure}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize, minimum height=0.85cm, inner sep=3pt},
+  data/.style={box, fill=gray!12, minimum width=1.6cm},
+  model/.style={box, fill=blue!7, minimum width=3.0cm},
+  stage/.style={box, fill=green!8, minimum width=3.4cm},
+  arr/.style={-{Stealth[length=4pt]}, semithick}]
+  \node[data] (img) at (0,0) {Gallery\\images};
+  \node[model] (enc) at (3.2, 1.55) {4 dual encoders\\(CLIP B/32, L/14,\\SigLIP, SigLIP 2)};
+  \node[model] (crop) at (3.2, 0.0) {Grid crops\\$\to$ region vectors};
+  \node[model] (cap) at (3.2,-1.55) {Captioners\\(BLIP-b/l, Florence-2)\\$\to$ BGE + text tower};
+  \node[model] (itc) at (3.2,-3.0) {BLIP-2 Q-Former\\(ITC image tokens)};
+  \node[draw, rounded corners=3pt, fill=orange!10, align=left, font=\scriptsize, text width=3.6cm, inner sep=5pt, minimum height=5.6cm]
+       (db) at (7.4,-0.7) {%
+       {\footnotesize\bfseries Unified vector DB}\\[2pt]
+       \textbf{Image view:} image, fused, region and ITC vectors\\[2pt]
+       \textbf{Text view:} 4 caption sets (dual-encoder text space and BGE space)\\[2pt]
+       shared IDs, paths, captions};
+  \foreach \n in {enc,crop,cap,itc} \draw[arr] (img.east) -- ++(0.45,0) |- (\n.west);
+  \foreach \n in {enc,crop,cap,itc} \draw[arr] (\n.east) -- (\n.east -| db.west);
+  \node[font=\footnotesize\itshape, gray] at (3.4, 2.75) {offline indexing (once per image)};
+  \node[data, minimum width=2.4cm] (qt) at (12.0, 2.0) {Text query};
+  \node[data, minimum width=2.4cm] (qi) at (14.8, 2.0) {Image query};
+  \node[model, minimum width=2.4cm] (qc) at (14.8, 0.75) {BLIP-L caption\\(query text view)};
+  \node[stage, minimum width=5.4cm] (route) at (13.4,-0.6) {Router: weights per modality\\(text / image / image+text)};
+  \node[stage, minimum width=5.4cm] (s1) at (13.4,-1.9) {Stage 1: fuse channels per encoder,\\query-adaptive ensemble};
+  \node[stage, minimum width=5.4cm] (s2) at (13.4,-3.2) {Stage 2: BLIP-2 ITM $\to$ BLIP-L ITM\\on top-$K$ ($K\le 64$)};
+  \node[stage, minimum width=5.4cm] (s3) at (13.4,-4.5) {Qwen2.5-VL yes/no check of top-$M$};
+  \node[model, minimum width=5.4cm] (gen) at (13.4,-5.8) {VLM answer with citations [S1], [S2], \dots};
+  \draw[arr] (qt.south) -- (qt.south |- route.north);
+  \draw[arr] (qi) -- (qc);
+  \draw[arr] (qc.south) -- (qc.south |- route.north);
+  \draw[arr] (route) -- (s1); \draw[arr] (s1) -- (s2); \draw[arr] (s2) -- (s3); \draw[arr] (s3) -- (gen);
+  \draw[arr] (db.east |- s1.west) -- node[above, font=\scriptsize]{scores} (s1.west);
+  \draw[arr] (qi.east) -- ++(0.3,0) |- node[pos=0.25, right, font=\scriptsize, align=left]{image\\view} (route.east);
+  \node[font=\footnotesize\itshape, gray] at (13.4, 2.75) {online query processing};
+\end{tikzpicture}}
+\caption{Final (v4) architecture. Offline, every image gets an image view and a text view in a unified vector
+database. Online, the router selects the weights for the query modality (an image query is captioned on the fly, so it
+has both views), stage~1 fuses cheap similarity channels into a candidate list, and stage~2 reorders the candidates
+with cross-encoders and a VLM verifier. All weights are chosen by cross-validation; no model is trained.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Datasets, Inputs and Preprocessing}
+\textbf{Datasets.} Flickr30k 1K test split~\cite{young2014flickr,karpathy2015deep}: 1000 images with 5 human captions
+each (5000 text queries, 1000 image queries). MS-COCO 2014 5K test split~\cite{lin2014coco}: 5000 images and 25{,}010
+captions (25{,}010 text queries, 5000 image queries). The human captions are used only as queries and ground truth,
+never as image metadata; all captions stored in the database are \emph{generated}. Because no model is trained, the
+training splits are not used.
+
+\textbf{Preprocessing.} Images are resized to each encoder's input size (224--384\,px). Each image gets four overlapping
+quadrant crops (60\% of each side) and a 70\% centre crop. Captions are generated once per image and cached; for the VLM
+the images are resized to at most $448\times448$\,px (at most 256 visual tokens). The patch features of the
+cross-encoders are computed once per image and cached, so each additional (query, image) pair costs only one pass of
+the text side.
+
+\subsection{Stage 1: Fusing Visual and Textual Channels}
+For a query $q$ and a gallery image $g$, stage~1 combines the following similarity channels (all scores are
+z-normalised per query before fusion, because cosine scores of different modality pairs live on different scales):
+\begin{itemize}
+\item \textbf{Fused image vector (early fusion):} $v_F=\mathrm{norm}(\alpha v_I+(1-\alpha)v_C)$, where $v_I$ is the
+image embedding and $v_C$ the mean text-tower embedding of the four caption sets; score $\langle E_T(q), v_F\rangle$.
+\item \textbf{Captions in a text space (hybrid fusion):} the query and the concatenated captions are embedded with
+BGE, which compares two sentences far better than a CLIP text tower (and is not limited to 77 tokens):
+$s=(1-w)\,z(\langle E_T(q),v_F\rangle)+w\,z(\langle B(q),B(c_{1:4})\rangle)$.
+\item \textbf{Region features:} $s_\mathrm{reg}(q,g)=\max_r\langle E_T(q),E_I(x_r)\rangle$ over the crops, a hard,
+untrained attention that lets a query about a small object match the crop containing it.
+\item \textbf{BLIP-2 ITC:} the contrastive head of the BLIP-2 checkpoint, $\max_k\langle t_q, z_{g,k}\rangle$ over the
+32 Q-Former tokens; precomputed on the image side, so it costs one text encoding per query.
+\item \textbf{Caption-bank hubness normalisation (CB-Norm, ours):} each score is corrected by how strongly the item
+attracts the gallery's own generated captions, $\tilde s(q,g)=s(q,g)-\frac{\rho}{\beta}(L_g-\bar L)$ with
+$L_g=\log\frac{1}{|\mathcal B_{\neg g}|}\sum_{b\in\mathcal B_{\neg g}}e^{\beta s(b,g)}$, where the bank
+$\mathcal B_{\neg g}$ excludes the captions of $g$ itself.
+\end{itemize}
+The channels are added greedily, $s^{(k)}=(1-\gamma_k)z(s^{(k-1)})+\gamma_k z(s_k)$, and every weight
+($\alpha,w,\gamma_k,\beta,\rho$) is chosen by cross-validation from a grid that includes the value that switches the
+component off. The four encoder chains are then combined into an ensemble.
+
+\subsection{Stage 2: Cross-Attention Reranking Cascade}
+The top-$K$ candidates ($K\in\{16,32,64\}$, chosen by CV) are rescored by the ITM head of BLIP-2 ViT-g (frozen,
+fine-tuned on COCO by its authors), $s\leftarrow\lambda\,z(p_\mathrm{ITM})+(1-\lambda)\,z(s_\mathrm{stage1})$, then
+mixed with a second cross-encoder (BLIP ITM-large), since different cross-encoders make different ordering mistakes.
+Finally, the top-$M$ candidates ($M\in\{4,8\}$) are verified by Qwen2.5-VL-7B~\cite{bai2025qwen25vl}, which is asked
+whether the image matches the query; following VQAScore~\cite{lin2024vqascore}, its score is the log-odds
+$\log P(\text{Yes})-\log P(\text{No})$ of the first output token, so no text is generated. Each step is more expensive
+and is applied to fewer candidates (a \emph{cascade}).
+
+\subsection{Original Contribution: Dual-View Routing and Query-Adaptive Fusion (v4)}
+\label{sec:v4}
+\textbf{Dual-view routing.} Every stage-1 channel compares one text side with one image side, so the same score tensors
+serve both retrieval directions: for image\RA text the query image is scored against every sentence of the gallery
+with the transposed matrices. To give an image query a text view as well, it is captioned on the fly by BLIP-large, and
+this caption is compared with the gallery sentences in BGE space. What changes between directions is only the
+\emph{routing table}: the normalisation axis, the channel weights, the candidate pool $K$ and the reranker weights are
+chosen by CV separately for each query modality, and the live retriever stores one table per route
+(\texttt{text}, \texttt{image}, \texttt{image\_text}). Image queries are reranked by the same BLIP-2 ITM head, now on
+(sentence, query image) pairs, so the cross-encoder cache is shared.
+
+\textbf{Query-adaptive fusion.} Within a route, v1--v3 use the same weights for every query, although a channel can be
+confident for one query and useless for another. v4 shifts each two-way fusion step by the relative confidence of the
+two channels \emph{for this query}. With $z_a,z_b$ the z-scored channel rows and $m(z)=z_{(1)}-z_{(2)}$ the margin
+between the best and second-best candidate,
+\begin{equation}
+\operatorname{logit} g_q=\operatorname{logit} g+\tau\,\bigl(m(z_b)-m(z_a)\bigr),\qquad s_q=(1-g_q)\,z_a+g_q\,z_b,
+\label{eq:adaptive}
+\end{equation}
+and the encoder ensemble uses weights $\operatorname{softmax}(\tau_e\,m(z_e))$ instead of the plain mean. The margin
+needs no labels, no training and no extra model call. $\tau,\tau_e\in\{0,0.25,0.5,1,2\}$ are chosen by CV; since
+$\tau=0$ recovers the static weights, the adaptive version can only lose accuracy through CV noise.
+
+\subsection{Training Strategy and Weight Selection}
+No network is trained or fine-tuned; all models are public checkpoints. The only free parameters are the fusion
+weights, the candidate pool sizes and the cascade weights. They are selected by \textbf{2-fold cross-validation over
+images}: the images are split into two random folds, each weight is chosen on one fold (by RSUM) and applied to the
+queries of the other fold, so no query is ever evaluated with a weight tuned on it. Components are added greedily with
+earlier weights fixed. For image\RA text the folds are the same image folds, so a query image and its reference
+sentences always fall into the same fold.
+
+\subsection{Expected Outputs and Changes from the Initial Plan}
+The expected outputs are (i) the working multimodal RAG system (indexing, a command-line tool and a web demo with
+text, image and image+text search and cited answers), (ii) a systematic study of visual-textual fusion with all
+weights cross-validated and all comparisons backed by paired bootstrap confidence intervals, and (iii) a final report
+in paper form. The initial plan was limited to early and late fusion of CLIP image and single-caption embeddings for
+text\RA image retrieval on Flickr30k. The first experiments showed that this gives only +0.5 to +2.2 R@1
+(Table~\ref{tab:progress}), so the scope was widened step by step: multiple and more detailed captions with a
+dedicated text embedder and cross-attention reranking (v1), region features, the BLIP-2 ITC channel, CB-Norm and an
+encoder ensemble (v2), a stronger stage-2 cascade (v3), and finally dual-view routing with query-adaptive fusion and
+the image\RA text direction (v4). A second benchmark (COCO 5K) was added to test whether the findings generalise. The
+compute moved from a local consumer GPU (v1) to an NVIDIA A100 80\,GB (v2--v4).
+
+\section{Experimental Results}
+\subsection{Evaluation Plan and Settings}
+\textbf{Tasks and metrics.} Text\RA image (T\RA I) and image\RA text (I\RA T) retrieval on Flickr30k 1K and COCO 5K.
+We report Recall@$k$ (R@1, R@5, R@10), the share of queries whose correct item is among the top-$k$; for I\RA T a query
+counts as correct if any of its reference sentences is retrieved. All numbers use every test query and the CV protocol
+above. Differences between systems are tested with a 95\% paired bootstrap confidence interval over queries (2000
+resamples)~\cite{efron1993bootstrap}; the system that is tested is fixed in advance, not picked as the best row.
+
+\textbf{Baselines.} (i) Image-only retrieval with each dual encoder; (ii) our earlier versions v1--v3; (iii) BLIP-2's
+own retrieval protocol (ITC top-128, then ITM + ITC) \emph{re-run in our code} with the same checkpoint, which removes
+implementation differences; (iv) published results of CLIP, ALIGN, ALBEF, BLIP, BLIP-2 and BEiT-3, copied from the
+original papers (BLIP-2 Table~5 and the BEiT-3 paper).
+
+\textbf{Hardware and cost.} All v2--v4 experiments ran as batch jobs on one NVIDIA A100 80\,GB GPU (16 CPU cores) of a
+university HPC cluster, in PyTorch with HuggingFace Transformers and FAISS, using half-precision inference. One v4 job
+per benchmark took 1\,h\,58\,min (Flickr30k) and 5\,h\,56\,min (COCO) of wall-clock time, covering captioning,
+indexing, both retrieval directions, all ablations and the VLM cascade. The BLIP-2 ITM head scores about 375 (query, image) pairs per second and
+Qwen2.5-VL-7B 12--18 pairs per second; the VLM verified 43K pairs on Flickr30k and 110K on COCO. In the live system a
+query takes 22\,ms for stage~1, about 0.1\,s with cross-encoder reranking and 0.76\,s with the VLM check. The largest
+model in GPU memory is Qwen2.5-VL-7B (about 16\,GB in bf16), so the whole pipeline fits on one 80\,GB card.
+
+\subsection{Completed Experiments}
+\textbf{From simple fusion to the full system (T\RA I).} Table~\ref{tab:progress} adds the components one at a time,
+all from the same A100 run. Fusing the image with one short caption barely helps; the large steps are (a) four caption
+sets compared in BGE space (+13.8 R@1 on Flickr30k, +15.4 on COCO for CLIP B/32), (b) the BLIP-2 ITC channel
+(+13.2 / +17.7), which raises the recall of the candidate list (recall@16) from 97.6\% to 99.5\% on Flickr30k and from
+85.7\% to 94.8\% on COCO, and (c) cross-encoder reranking. After stage~1 the correct image is almost always among the
+candidates, so the remaining errors are ordering errors, which the cascade addresses.
+
+\begin{table}[t]
+\centering
+\caption{Text\RA image R@1 as components are added (2-fold CV over images; 5000 Flickr30k and 25{,}010 COCO queries;
+one A100 run). rec@16: share of queries whose image is in the stage-1 top-16 (upper bound for reranking). $^\dagger$From
+the v1 study with BLIP-base captions.}
+\label{tab:progress}
+\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llcc}
+\toprule
+& Step & Flickr30k 1K & COCO 5K \\
+\midrule
+\multirow{6}{*}{Stage 1 (CLIP B/32)}
+& Image only (dual encoder baseline)                  & 58.72 & 30.51 \\
+& + one short caption, early fusion$^\dagger$          & 60.98 & --    \\
+& + four caption sets, early fusion                    & 69.54 & 40.65 \\
+& + captions in BGE space (hybrid, \textbf{v1})        & 72.56 & 45.93 \\
+& + grid-crop region features                          & 73.84 & 46.19 \\
+& + BLIP-2 ITC channel                                 & 87.00 & 63.85 \\
+\midrule
+\multirow{2}{*}{Stage 1 (4 encoders)}
+& Static ensemble (\textbf{v2/v3})                     & 88.16 & 64.98 \\
+& Query-adaptive ensemble (\textbf{v4})                & 88.28 & 64.98 \\
+\midrule
+\multirow{3}{*}{Stage 2 (v4)}
+& + BLIP-2 ITM rerank (CV $K$)                         & 90.06 & 68.23 \\
+& + BLIP ITM-large                                     & 89.94 & 68.56 \\
+& + Qwen2.5-VL verification (\textbf{full v4})         & \best{90.42} & \best{69.08} \\
+\midrule
+& rec@16: v1 hybrid $\to$ v4 stage 1                    & 97.64 $\to$ 99.54 & 85.67 $\to$ 94.77 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Comparison with the state of the art (T\RA I).} Table~\ref{tab:t2i} places the final system next to published
+results. On Flickr30k v4 reaches 90.42 R@1. Against BLIP-2's protocol re-run in our code (89.44) the gain is +0.98
+(95\% CI [0.36, 1.60], $p=0.004$), and the result is 0.7 above the published BLIP-2 number and level with BEiT-3
+fine-tuned on Flickr30k (90.3), although we use no Flickr30k training data; BEiT-3 remains slightly ahead at R@5 and
+R@10. On COCO 5K v4 is above both published models on all three metrics.
+
+\begin{table}[t]
+\centering
+\caption{Text\RA image retrieval compared with published results (numbers from the original papers). ZS: no
+training on the target dataset; COCO: fine-tuned on COCO; FT: fine-tuned on the target dataset. Our system trains
+nothing; its cross-encoders were fine-tuned on COCO by their authors.}
+\label{tab:t2i}
+\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{llccc ccc}
+\toprule
+& & \multicolumn{3}{c}{Flickr30k 1K} & \multicolumn{3}{c}{COCO 5K} \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-8}
+Method & Protocol & R@1 & R@5 & R@10 & R@1 & R@5 & R@10 \\
+\midrule
+CLIP ViT-L/14~\cite{radford2021clip} & ZS & 68.7 & 90.6 & 95.2 & -- & -- & -- \\
+ALIGN~\cite{jia2021align}            & ZS & 75.7 & 93.8 & 96.8 & -- & -- & -- \\
+ALBEF~\cite{li2021albef}             & COCO & 82.8 & 96.3 & 98.1 & 60.7 & 84.3 & 90.5 \\
+BLIP ViT-L~\cite{li2022blip}         & COCO & 86.7 & 97.3 & 98.7 & 65.1 & 86.3 & 91.8 \\
+BLIP-2 ViT-g~\cite{li2023blip2}      & COCO & 89.7 & 98.1 & 98.9 & 68.3 & 87.7 & 92.6 \\
+BEiT-3~\cite{wang2023beit3}          & FT   & 90.3 & \best{98.7} & \best{99.5} & 67.2 & 87.7 & 92.8 \\
+\midrule
+BLIP-2 protocol, re-run in our code  & COCO & 89.44 & 98.08 & 98.92 & -- & -- & -- \\
+Ours, v1 (B/32 hybrid + BLIP-2, top-16) & ZS, frozen & 88.38 & 96.92 & 97.54 & 65.81 & 82.27 & 84.99 \\
+Ours, v3 (static fusion)             & ZS, frozen & 90.30 & 98.50 & 99.36 & \best{69.14} & \best{88.15} & \best{93.06} \\
+\textbf{Ours, v4 (final)}            & ZS, frozen & \best{90.42} & 98.58 & 99.38 & 69.08 & 88.14 & 93.05 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Image\RA text (new in v4).} Table~\ref{tab:i2t} evaluates the routing for image queries. The same pipeline
+works without any new model, only with new CV weights. The caption view of the query image adds +0.8 R@1 on Flickr30k
+and +2.6 on COCO, the ITC channel and the ensemble add another 8 points on COCO, and the cross-encoders 7 more. On COCO
+5K our system reaches 85.1--85.4 R@1, level with BLIP-2 (85.4) and above BEiT-3 (84.8); both published models are
+still ahead at R@5 and R@10. On Flickr30k (only 1000 image queries, one query $=0.1$ point) we reach 97.0--97.2 R@1,
+below BLIP-2 (97.6) and BEiT-3 (98.0). The VLM verifier does not help for image queries (CV gave it weight 0--0.3):
+its prompt asks whether an image matches a description, which fits ranking images better than ranking five
+near-paraphrased sentences.
+
+\begin{table}[t]
+\centering
+\caption{Image\RA text retrieval with the v4 image route (1000 / 5000 image queries, 2-fold CV over images).
+Published numbers from BLIP-2 (Table~5) and BEiT-3.}
+\label{tab:i2t}
+\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lccc ccc}
+\toprule
+& \multicolumn{3}{c}{Flickr30k 1K} & \multicolumn{3}{c}{COCO 5K} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+System & R@1 & R@5 & R@10 & R@1 & R@5 & R@10 \\
+\midrule
+SigLIP~2 image only                      & 93.00 & 99.30 & 99.90 & 67.26 & 87.82 & 92.96 \\
++ caption view of the query (hybrid)     & 93.80 & 99.50 & 99.90 & 69.90 & 89.06 & 94.04 \\
+4-encoder adaptive ensemble (stage 1)    & 96.60 & 99.60 & 100.0 & 78.02 & 95.26 & 97.70 \\
++ BLIP-2 ITM and BLIP ITM-large          & 97.20 & 100.0 & 100.0 & \best{85.38} & 96.62 & 98.02 \\
++ Qwen2.5-VL verification (full v4)      & 97.00 & 100.0 & 100.0 & 85.14 & 96.62 & 98.02 \\
+\midrule
+BLIP-2 protocol, re-run in our code      & 97.80 & 100.0 & 100.0 & -- & -- & -- \\
+BLIP ViT-L~\cite{li2022blip} (COCO)      & 96.7 & 100.0 & 100.0 & 82.4 & 95.4 & 97.9 \\
+BLIP-2 ViT-g~\cite{li2023blip2} (COCO)   & 97.6 & 100.0 & 100.0 & \best{85.4} & \best{97.0} & \best{98.5} \\
+BEiT-3~\cite{wang2023beit3} (FT)         & \best{98.0} & 100.0 & 100.0 & 84.8 & 96.5 & 98.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{What the original components contribute.} Table~\ref{tab:novel} summarises the two components we proposed.
+\emph{Dual-view routing} is what makes image\RA text possible with the same index and models, and it brings COCO
+I\RA T to the BLIP-2 level. \emph{Query-adaptive fusion}, in contrast, changes R@1 only marginally: at stage~1 the
+adaptive ensemble is +0.12 R@1 above the static one on Flickr30k T\RA I ($p=0.10$) and +0.3 on I\RA T ($p=0.11$), and
+after the full cascade v4 and v3 differ by at most 0.3 R@1 on every benchmark and direction, none of it significant.
+CB-Norm likewise helps only on the larger COCO gallery (+0.2 to +0.5 R@1 at stage~1) and not on
+Flickr30k, where CV almost always switches it off. We report these as \emph{negative results}: once the BLIP-2 ITC
+channel is fused, the channels rarely disagree in a way that the margin of their top two scores can detect, and the cross-encoders correct most of the
+remaining stage-1 mistakes.
+
+\begin{table}[t]
+\centering
+\caption{Effect of the proposed components (R@1, paired bootstrap 95\% CI). Stage-1 deltas compare the adaptive with
+the static ensemble; final deltas compare full v4 with full v3 in the same run.}
+\label{tab:novel}
+\small\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lll}
+\toprule
+Component / comparison & Flickr30k 1K & COCO 5K \\
+\midrule
+Dual-view routing, I\RA T final R@1             & 97.0 (BLIP-2: 97.6) & 85.1 (BLIP-2: 85.4) \\
+Adaptive vs.\ static ensemble, T\RA I stage 1   & +0.12 [$-$0.02, 0.26] & +0.00 [$-$0.07, 0.08] \\
+Adaptive vs.\ static ensemble, I\RA T stage 1   & +0.30 [0.00, 0.70]    & $-$0.06 [$-$0.38, 0.28] \\
+v4 vs.\ v3, T\RA I final                         & +0.12 [$-$0.22, 0.48] & $-$0.06 [$-$0.18, 0.05] \\
+v4 vs.\ v3, I\RA T final                         & +0.30 [$-$0.10, 0.80] & +0.04 [$-$0.06, 0.14] \\
+CB-Norm (SigLIP~2 chain, stage 1)               & +0.00                 & +0.33 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Live system.} To check that the deployed search code behaves like the offline score matrices, 1000 text
+queries were sent one by one through the live retriever (FAISS top-100 lists per index, online fusion, reranking) with
+the settings derived from the CV picks. It reaches 90.6 / 98.5 / 99.2 R@1/5/10 on Flickr30k (v3: 90.4 / 98.3 / 99.2),
+which reproduces the offline results within sampling error.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.55\textwidth]{../figures/v2_stages_flickr1k_v3.pdf}
+\caption{Flickr30k text\RA image R@1 of each encoder chain as stage-1 and stage-2 components are added (cross-validated
+weights; markers on the right: encoder ensemble and the v3 cascade). After the BLIP-2 ITC channel all encoders
+converge, and reranking lifts them to about 90 R@1.}
+\label{fig:stages}
+\end{figure}
+
+\textbf{Qualitative result.} Figure~\ref{fig:qual} shows the top results for the query ``two dogs playing in the
+snow'' and the grounded answer. Given the retrieved images, the VLM described each one with a citation and even
+corrected a caption error (it reported that both dogs are brindle, while the stored caption said ``one brown and one
+white''). This illustrates the complementary roles of the two views: captions improve recall at indexing time, while
+passing the images themselves to the generator protects the answer from caption errors.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{../figures/qualitative.pdf}
+\caption{Top-4 retrieved images for ``two dogs playing in the snow''; the generated answer cites them as [S1]--[S4].}
+\label{fig:qual}
+\end{figure}
+
+\subsection{Completed vs.\ Planned Experiments}
+\begin{table}[H]
+\centering
+\caption{Status of the experiments.}
+\label{tab:status}
+\begin{tabular}{p{0.62\textwidth}l}
+\toprule
+Experiment & Status \\
+\midrule
+Fusion study (early/late/RRF/centering, caption sets, BGE hybrid), 3 encoders, Flickr30k & Completed (v1) \\
+Cross-attention reranking with BLIP and BLIP-2; live end-to-end evaluation               & Completed (v1) \\
+Region features, BLIP-2 ITC channel, CB-Norm, encoder ensemble; ablations, bootstrap CIs & Completed (v2) \\
+SigLIP~2, cross-encoder ensemble, VLM verification cascade                              & Completed (v3) \\
+Dual-view routing, query-adaptive fusion, image\RA text on both benchmarks              & Completed (v4) \\
+Full COCO 5K evaluation in both directions                                              & Completed (v2--v4) \\
+Composed image+text queries on a dedicated benchmark (e.g.\ CIRR)                       & Planned \\
+Learned (trained) per-query gating of the channels                                      & Planned \\
+Image-query prompt for the VLM verifier; BLIP-2 protocol re-run on COCO                 & Planned \\
+End-to-end answer quality of the RAG system (VQA-style benchmark)                       & Planned \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusion and Future Work}
+\label{sec:future}
+\textbf{Progress and findings.} We built a complete multimodal RAG system around a unified vector database with an
+image view and a text view per item, and studied how visual and textual features should be fused. The main findings
+so far are: (1) fusing an image with one short caption gives little (+0.5 to +2.2 R@1); fusion becomes effective when
+several detailed captions are compared with the query \emph{in a text-embedding space} and fused at score level;
+(2) the BLIP-2 contrastive channel is the strongest single addition, because it pushes the candidate recall to
+99.5\% (Flickr30k) and 94.8\% (COCO), after which almost all remaining errors are ordering errors of the reranker;
+(3) a cascade of frozen cross-encoders and a VLM verifier fixes part of these errors. Without training any model, the
+final system reaches 90.42 R@1 on Flickr30k (significantly above BLIP-2's protocol in the same code and level with
+fine-tuned BEiT-3) and 69.08 on COCO 5K (above published BLIP-2 and BEiT-3). Our dual-view routing extends the same
+system to image\RA text, where it matches BLIP-2 on COCO. Query-adaptive fusion based on score margins, by contrast,
+did not improve on cross-validated static weights, which we report as a negative result.
+
+\textbf{Challenges.} (i) The gains of the last stages are small compared with the standard error of R@1 (about 0.4 on
+Flickr30k), so every claim needs paired significance tests; (ii) the VLM step costs about $7\times$ more time per
+query for +0.4 to +0.6 R@1; (iii) the VLM was trained on large public corpora that may overlap with the benchmark
+captions, a risk shared by all web-scale models; (iv) the experiments required a data-centre GPU, which we used
+through a shared cluster with an offline compute environment.
+
+\textbf{Remaining tasks for the final report.}
+\begin{enumerate}
+\item Evaluate composed image+text queries, which the system already supports, on a dedicated benchmark such as CIRR.
+\item Replace the margin-based adaptive weights with a small learned gate trained on the Flickr30k and COCO training
+splits, and test whether a learned per-query fusion succeeds where the label-free one did not.
+\item Adapt the VLM verification prompt to image queries, and re-run BLIP-2's protocol on COCO image\RA text for a
+same-code comparison.
+\item Measure the answer quality of the full RAG loop (retrieval + generation) and reduce latency (e.g.\ approximate
+FAISS indexes for larger galleries, stopping the cascade early when the cross-encoders are confident).
+\item Finalise the code release, the web demo and the final report.
+\end{enumerate}
+
+\section{References}
+\begingroup
+\renewcommand{\section}[2]{}%
+\small
+\begin{thebibliography}{99}
+\bibitem{lewis2020rag} P. Lewis \emph{et al.}, ``Retrieval-augmented generation for knowledge-intensive NLP
+tasks,'' in \emph{Proc. NeurIPS}, 2020.
+\bibitem{chen2022murag} W. Chen, H. Hu, X. Chen, P. Verga, and W. W. Cohen, ``MuRAG: Multimodal
+retrieval-augmented generator for open question answering over images and text,'' in \emph{Proc. EMNLP},
+2022.
+\bibitem{radford2021clip} A. Radford \emph{et al.}, ``Learning transferable visual models from natural
+language supervision,'' in \emph{Proc. ICML}, 2021.
+\bibitem{zhai2023siglip} X. Zhai, B. Mustafa, A. Kolesnikov, and L. Beyer, ``Sigmoid loss for language
+image pre-training,'' in \emph{Proc. ICCV}, 2023.
+\bibitem{liang2022gap} W. Liang, Y. Zhang, Y. Kwon, S. Yeung, and J. Zou, ``Mind the gap: Understanding the
+modality gap in multi-modal contrastive representation learning,'' in \emph{Proc. NeurIPS}, 2022.
+\bibitem{li2023blip2} J. Li, D. Li, S. Savarese, and S. Hoi, ``BLIP-2: Bootstrapping language-image
+pre-training with frozen image encoders and large language models,'' in \emph{Proc. ICML}, 2023.
+\bibitem{wang2023beit3} W. Wang \emph{et al.}, ``Image as a foreign language: BEiT pretraining for vision and
+vision-language tasks,'' in \emph{Proc. CVPR}, 2023.
+\bibitem{young2014flickr} P. Young, A. Lai, M. Hodosh, and J. Hockenmaier, ``From image descriptions to
+visual denotations: New similarity metrics for semantic inference over event descriptions,''
+\emph{Trans. ACL}, vol. 2, pp. 67--78, 2014.
+\bibitem{karpathy2015deep} A. Karpathy and L. Fei-Fei, ``Deep visual-semantic alignments for generating
+image descriptions,'' in \emph{Proc. CVPR}, 2015.
+\bibitem{lin2014coco} T.-Y. Lin \emph{et al.}, ``Microsoft COCO: Common objects in context,'' in
+\emph{Proc. ECCV}, 2014.
+\bibitem{jia2021align} C. Jia \emph{et al.}, ``Scaling up visual and vision-language representation learning
+with noisy text supervision,'' in \emph{Proc. ICML}, 2021.
+\bibitem{tschannen2025siglip2} M. Tschannen \emph{et al.}, ``SigLIP 2: Multilingual vision-language encoders with
+improved semantic understanding, localization, and dense features,'' arXiv:2502.14786, 2025.
+\bibitem{johnson2019faiss} J. Johnson, M. Douze, and H. J\'egou, ``Billion-scale similarity search with
+GPUs,'' \emph{IEEE Trans. Big Data}, vol. 7, no. 3, pp. 535--547, 2021.
+\bibitem{li2021albef} J. Li \emph{et al.}, ``Align before fuse: Vision and language representation learning
+with momentum distillation,'' in \emph{Proc. NeurIPS}, 2021.
+\bibitem{li2022blip} J. Li, D. Li, C. Xiong, and S. Hoi, ``BLIP: Bootstrapping language-image pre-training
+for unified vision-language understanding and generation,'' in \emph{Proc. ICML}, 2022.
+\bibitem{anderson2018bottomup} P. Anderson \emph{et al.}, ``Bottom-up and top-down attention for image captioning
+and visual question answering,'' in \emph{Proc. CVPR}, 2018.
+\bibitem{lee2018scan} K.-H. Lee, X. Chen, G. Hua, H. Hu, and X. He, ``Stacked cross attention for image-text
+matching,'' in \emph{Proc. ECCV}, 2018.
+\bibitem{li2020oscar} X. Li \emph{et al.}, ``Oscar: Object-semantics aligned pre-training for vision-language
+tasks,'' in \emph{Proc. ECCV}, 2020.
+\bibitem{xiao2024florence} B. Xiao \emph{et al.}, ``Florence-2: Advancing a unified representation for a
+variety of vision tasks,'' in \emph{Proc. CVPR}, 2024.
+\bibitem{xiao2023bge} S. Xiao, Z. Liu, P. Zhang, and N. Muennighoff, ``C-Pack: Packaged resources to advance
+general Chinese embedding,'' arXiv:2309.07597, 2023.
+\bibitem{snoek2005fusion} C. G. M. Snoek, M. Worring, and A. W. M. Smeulders, ``Early versus late fusion in
+semantic video analysis,'' in \emph{Proc. ACM Multimedia}, 2005.
+\bibitem{cormack2009rrf} G. V. Cormack, C. L. A. Clarke, and S. B\"uttcher, ``Reciprocal rank fusion
+outperforms Condorcet and individual rank learning methods,'' in \emph{Proc. SIGIR}, 2009.
+\bibitem{radovanovic2010hubs} M. Radovanovi\'c, A. Nanopoulos, and M. Ivanovi\'c, ``Hubs in space: Popular nearest
+neighbors in high-dimensional data,'' \emph{J. Mach. Learn. Res.}, vol. 11, pp. 2487--2531, 2010.
+\bibitem{smith2017invsoftmax} S. L. Smith, D. H. P. Turban, S. Hamblin, and N. Y. Hammerla, ``Offline bilingual word
+vectors, orthogonal transformations and the inverted softmax,'' in \emph{Proc. ICLR}, 2017.
+\bibitem{bogolin2022qbnorm} S.-V. Bogolin, I. Croitoru, H. Jin, Y. Liu, and S. Albanie, ``Cross modal retrieval with
+querybank normalisation,'' in \emph{Proc. CVPR}, 2022.
+\bibitem{cheng2021camoe} X. Cheng, H. Lin, X. Wu, F. Yang, and D. Shen, ``Improving video-text retrieval by
+multi-stream corpus alignment and dual softmax loss,'' arXiv:2109.04290, 2021.
+\bibitem{lin2024vqascore} Z. Lin \emph{et al.}, ``Evaluating text-to-visual generation with image-to-text
+generation,'' in \emph{Proc. ECCV}, 2024.
+\bibitem{bai2025qwen25vl} S. Bai \emph{et al.}, ``Qwen2.5-VL technical report,'' arXiv:2502.13923, 2025.
+\bibitem{efron1993bootstrap} B. Efron and R. J. Tibshirani, \emph{An Introduction to the Bootstrap}. Chapman \&
+Hall, 1993.
+\end{thebibliography}
+\endgroup
+
+\end{document}
