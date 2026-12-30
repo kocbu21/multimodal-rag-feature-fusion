@@ -219,8 +219,9 @@ Sonuçlar: `results/tables/{flickr1k,coco5k}_v2_v4{,_i2t}.md`, `results/json/*_v
 
 ## Sunum
 
-`presentation/html/index.html`: 18 slaytlık interaktif sunum (İngilizce). Tek dosyadır, tarayıcıda internetsiz açılır.
-`←`/`→` slayt değiştirir, `boşluk` mimari simülasyonunu oynatır/durdurur, `N` notları, `F` tam ekranı açar.
+`presentation/html/index.html`: 14 slaytlık interaktif sunum (İngilizce). Tek dosyadır, tarayıcıda internetsiz açılır.
+`→` / `←` hem slaytları hem slayt içindeki adımları ilerletip geri sarar (`boşluk` da ilerletir), `N` notları,
+`F` tam ekranı açar.
 
 ## Rapor
 
