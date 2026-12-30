@@ -23,6 +23,7 @@ caption'ları) birleştirmenin (**feature fusion**) cross-modal retrieval başar
 │   ├── json/               Ham sonuçlar (.json)
 │   └── figures/            Deney grafikleri (.png)
 ├── report/                 IEEE raporu (report.tex, report.pdf, figures/)
+├── presentation/html/      İnteraktif proje sunumu (index.html, tarayıcıda açılır)
 ├── docs/
 │   └── assets/             Proje plan görseli
 └── logs/                   Koşum logları — git'e girmez
@@ -215,6 +216,11 @@ bash scripts/pipelines/run_v4.sh            # iki yön, iki benchmark; kaldığ�
 
 Sonuçlar: `results/tables/{flickr1k,coco5k}_v2_v4{,_i2t}.md`, `results/json/*_v2_v4*.json`, canlı ayarlar
 `configs/v4_*.yaml`.
+
+## Sunum
+
+`presentation/html/index.html`: 13 slaytlık interaktif sunum (İngilizce). Tek dosyadır, tarayıcıda internetsiz açılır.
+`←`/`→` slayt değiştirir, `boşluk` mimari simülasyonunu oynatır/durdurur, `N` notları, `F` tam ekranı açar.
 
 ## Rapor
 
