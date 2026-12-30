@@ -340,8 +340,9 @@ ensemble is +0.12 R@1 above the static one on Flickr30k text queries ($p=0.10$) 
 cascade v4 and v3 differ by at most 0.3 R@1 on every benchmark and direction, with no significant difference. Our guess
 is that once the BLIP-2 ITC channel is fused, the channels rarely disagree in a way that the margin of their top two
 scores can detect, and the cross-encoders fix most of the remaining mistakes anyway. CB-Norm helps only on the larger
-COCO gallery (+0.2 to +0.5 R@1 at stage 1); on Flickr30k cross-validation almost always switches it off. Object tags and
-detected-object crops were also switched off on both benchmarks. We report these as negative results. Routing by query
+COCO gallery (+0.2 to +0.5 R@1 at stage 1); on Flickr30k cross-validation almost always switches it off. Object tags were
+switched off on both benchmarks, and so were detected-object crops on Flickr30k, the only benchmark where we tested
+them separately from the grid crops. We report these as negative results. Routing by query
 modality, in contrast, is what makes image-to-text possible with the same index and models.
 
 \textbf{Live system.} To check that the deployed search code behaves like the offline score matrices, we sent 1000 text
