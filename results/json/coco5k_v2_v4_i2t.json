@@ -1,0 +1,1201 @@
+{
+  "dataset": "coco5k",
+  "direction": "i2t",
+  "adaptive": true,
+  "ensemble_picks": [
+    {
+      "tau_e": 0.0
+    },
+    {
+      "tau_e": 1.0
+    }
+  ],
+  "n_images": 5000,
+  "n_queries": 5000,
+  "encoders": [
+    "openai/clip-vit-base-patch32",
+    "openai/clip-vit-large-patch14",
+    "google/siglip-base-patch16-224",
+    "google/siglip2-so400m-patch14-384"
+  ],
+  "encoder_short": {
+    "CLIP-B/32": "openai/clip-vit-base-patch32",
+    "CLIP-L/14": "openai/clip-vit-large-patch14",
+    "SigLIP-B": "google/siglip-base-patch16-224",
+    "SigLIP2-SO400M": "google/siglip2-so400m-patch14-384"
+  },
+  "reranker": "Salesforce/blip2-itm-vit-g-coco",
+  "rerank_ks": [
+    16,
+    32
+  ],
+  "regions": [
+    "grid",
+    "od"
+  ],
+  "metrics": {
+    "CLIP-B/32 image": {
+      "R@1": 50.080000000000005,
+      "R@5": 74.86,
+      "R@10": 83.5,
+      "RSUM": 208.44,
+      "MRR": 61.37427171275193
+    },
+    "CLIP-B/32 early[multi]": {
+      "R@1": 55.54,
+      "R@5": 78.53999999999999,
+      "R@10": 86.38,
+      "RSUM": 220.45999999999998,
+      "MRR": 66.0284071139109
+    },
+    "CLIP-B/32 hybrid (v1)": {
+      "R@1": 57.720000000000006,
+      "R@5": 80.86,
+      "R@10": 87.53999999999999,
+      "RSUM": 226.12,
+      "MRR": 68.10186470593771
+    },
+    "CLIP-B/32 hybrid +itc only (ablation)": {
+      "R@1": 75.84,
+      "R@5": 94.54,
+      "R@10": 97.56,
+      "RSUM": 267.94,
+      "MRR": 84.00560947859415
+    },
+    "CLIP-B/32 +tags": {
+      "R@1": 57.720000000000006,
+      "R@5": 80.86,
+      "R@10": 87.53999999999999,
+      "RSUM": 226.12,
+      "MRR": 68.10186470593771
+    },
+    "CLIP-B/32 +regions": {
+      "R@1": 58.18,
+      "R@5": 81.10000000000001,
+      "R@10": 87.82,
+      "RSUM": 227.1,
+      "MRR": 68.5388252878351
+    },
+    "CLIP-B/32 +itc": {
+      "R@1": 76.96,
+      "R@5": 94.62,
+      "R@10": 97.64,
+      "RSUM": 269.21999999999997,
+      "MRR": 84.61304625550584
+    },
+    "CLIP-B/32 +adaptive (query-adaptive fusion)": {
+      "R@1": 76.78,
+      "R@5": 94.64,
+      "R@10": 97.52,
+      "RSUM": 268.94,
+      "MRR": 84.57105878302403
+    },
+    "CLIP-L/14 image": {
+      "R@1": 56.3,
+      "R@5": 79.36,
+      "R@10": 86.44,
+      "RSUM": 222.1,
+      "MRR": 66.61352849450796
+    },
+    "CLIP-L/14 early[multi]": {
+      "R@1": 59.5,
+      "R@5": 81.16,
+      "R@10": 88.03999999999999,
+      "RSUM": 228.7,
+      "MRR": 69.35277357155034
+    },
+    "CLIP-L/14 hybrid (v1)": {
+      "R@1": 60.86,
+      "R@5": 82.76,
+      "R@10": 89.16,
+      "RSUM": 232.78,
+      "MRR": 70.68032640995358
+    },
+    "CLIP-L/14 hybrid +itc only (ablation)": {
+      "R@1": 76.44,
+      "R@5": 94.92,
+      "R@10": 97.6,
+      "RSUM": 268.96000000000004,
+      "MRR": 84.31323469978713
+    },
+    "CLIP-L/14 +tags": {
+      "R@1": 60.86,
+      "R@5": 82.76,
+      "R@10": 89.16,
+      "RSUM": 232.78,
+      "MRR": 70.68032640995358
+    },
+    "CLIP-L/14 +regions": {
+      "R@1": 61.339999999999996,
+      "R@5": 83.0,
+      "R@10": 89.42,
+      "RSUM": 233.76,
+      "MRR": 70.97559800369038
+    },
+    "CLIP-L/14 +itc": {
+      "R@1": 76.36,
+      "R@5": 94.92,
+      "R@10": 97.56,
+      "RSUM": 268.84000000000003,
+      "MRR": 84.28130443874974
+    },
+    "CLIP-L/14 +adaptive (query-adaptive fusion)": {
+      "R@1": 76.78,
+      "R@5": 95.0,
+      "R@10": 97.64,
+      "RSUM": 269.42,
+      "MRR": 84.51982087540001
+    },
+    "SigLIP-B image": {
+      "R@1": 65.8,
+      "R@5": 85.38,
+      "R@10": 91.24,
+      "RSUM": 242.42000000000002,
+      "MRR": 74.67755674678278
+    },
+    "SigLIP-B early[multi]": {
+      "R@1": 66.88,
+      "R@5": 87.3,
+      "R@10": 92.42,
+      "RSUM": 246.60000000000002,
+      "MRR": 75.89454370510317
+    },
+    "SigLIP-B hybrid (v1)": {
+      "R@1": 68.04,
+      "R@5": 87.66000000000001,
+      "R@10": 92.56,
+      "RSUM": 248.26000000000002,
+      "MRR": 76.69493400711642
+    },
+    "SigLIP-B hybrid +itc only (ablation)": {
+      "R@1": 77.18,
+      "R@5": 95.02000000000001,
+      "R@10": 97.52,
+      "RSUM": 269.72,
+      "MRR": 84.8672728898306
+    },
+    "SigLIP-B +tags": {
+      "R@1": 68.04,
+      "R@5": 87.66000000000001,
+      "R@10": 92.56,
+      "RSUM": 248.26000000000002,
+      "MRR": 76.69493400711642
+    },
+    "SigLIP-B +regions": {
+      "R@1": 69.02000000000001,
+      "R@5": 87.96000000000001,
+      "R@10": 93.17999999999999,
+      "RSUM": 250.16000000000003,
+      "MRR": 77.4636484081632
+    },
+    "SigLIP-B +itc": {
+      "R@1": 78.53999999999999,
+      "R@5": 94.94,
+      "R@10": 97.6,
+      "RSUM": 271.08,
+      "MRR": 85.67042299289398
+    },
+    "SigLIP-B +adaptive (query-adaptive fusion)": {
+      "R@1": 78.52,
+      "R@5": 95.0,
+      "R@10": 97.64,
+      "RSUM": 271.15999999999997,
+      "MRR": 85.6552725182447
+    },
+    "SigLIP2-SO400M image": {
+      "R@1": 67.25999999999999,
+      "R@5": 87.82,
+      "R@10": 92.96,
+      "RSUM": 248.03999999999996,
+      "MRR": 76.43850379227811
+    },
+    "SigLIP2-SO400M early[multi]": {
+      "R@1": 68.14,
+      "R@5": 88.22,
+      "R@10": 93.38,
+      "RSUM": 249.74,
+      "MRR": 77.05568996565917
+    },
+    "SigLIP2-SO400M hybrid (v1)": {
+      "R@1": 69.89999999999999,
+      "R@5": 89.05999999999999,
+      "R@10": 94.04,
+      "RSUM": 253.0,
+      "MRR": 78.39693173855515
+    },
+    "SigLIP2-SO400M hybrid +itc only (ablation)": {
+      "R@1": 78.32000000000001,
+      "R@5": 94.69999999999999,
+      "R@10": 97.48,
+      "RSUM": 270.5,
+      "MRR": 85.43096002197827
+    },
+    "SigLIP2-SO400M +tags": {
+      "R@1": 69.89999999999999,
+      "R@5": 89.05999999999999,
+      "R@10": 94.04,
+      "RSUM": 253.0,
+      "MRR": 78.39693173855515
+    },
+    "SigLIP2-SO400M +regions": {
+      "R@1": 70.06,
+      "R@5": 89.34,
+      "R@10": 94.04,
+      "RSUM": 253.44,
+      "MRR": 78.51535447374482
+    },
+    "SigLIP2-SO400M +itc": {
+      "R@1": 78.4,
+      "R@5": 95.0,
+      "R@10": 97.58,
+      "RSUM": 270.98,
+      "MRR": 85.57770993577533
+    },
+    "SigLIP2-SO400M +adaptive (query-adaptive fusion)": {
+      "R@1": 78.10000000000001,
+      "R@5": 95.14,
+      "R@10": 97.66,
+      "RSUM": 270.9,
+      "MRR": 85.47693333295909
+    },
+    "ensemble(CLIP-B/32+CLIP-L/14+SigLIP-B+SigLIP2-SO400M)": {
+      "R@1": 78.08,
+      "R@5": 95.22,
+      "R@10": 97.64,
+      "RSUM": 270.94,
+      "MRR": 85.38295253853748
+    },
+    "ensemble adaptive (v4)": {
+      "R@1": 78.02,
+      "R@5": 95.26,
+      "R@10": 97.7,
+      "RSUM": 270.98,
+      "MRR": 85.38721783529057
+    },
+    "ensemble + dual-softmax [TRANSDUCTIVE, not comparable]": {
+      "R@1": 85.28,
+      "R@5": 96.46000000000001,
+      "R@10": 98.26,
+      "RSUM": 280.0,
+      "MRR": 90.19274369419443
+    },
+    "BGE caption concat only": {
+      "R@1": 43.2,
+      "R@5": 68.88,
+      "R@10": 78.64,
+      "RSUM": 190.72,
+      "MRR": 55.03558489153748
+    },
+    "BGE object tags only": {
+      "R@1": 6.18,
+      "R@5": 14.46,
+      "R@10": 20.4,
+      "RSUM": 41.04,
+      "MRR": 11.261100206606784
+    },
+    "BLIP-2 ITC only (full gallery)": {
+      "R@1": 74.82,
+      "R@5": 94.28,
+      "R@10": 97.58,
+      "RSUM": 266.68,
+      "MRR": 83.29431383100246
+    },
+    "CLIP-B/32 final recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 98.74000000000001,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "CLIP-B/32 final recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 99.53999999999999,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "CLIP-B/32 final -> rerank ITM": {
+      "R@1": 85.18,
+      "R@5": 96.38,
+      "R@10": 97.98,
+      "RSUM": 279.54,
+      "MRR": 90.11168956018136
+    },
+    "CLIP-B/32 final -> rerank ITM+ITC": {
+      "R@1": 85.18,
+      "R@5": 96.38,
+      "R@10": 97.98,
+      "RSUM": 279.54,
+      "MRR": 90.11168956018136
+    },
+    "CLIP-L/14 final recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 98.72,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "CLIP-L/14 final recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 99.48,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "CLIP-L/14 final -> rerank ITM": {
+      "R@1": 85.46000000000001,
+      "R@5": 96.6,
+      "R@10": 98.34,
+      "RSUM": 280.4,
+      "MRR": 90.33142444838373
+    },
+    "CLIP-L/14 final -> rerank ITM+ITC": {
+      "R@1": 85.46000000000001,
+      "R@5": 96.6,
+      "R@10": 98.34,
+      "RSUM": 280.4,
+      "MRR": 90.33142444838373
+    },
+    "SigLIP-B final recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 98.74000000000001,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "SigLIP-B final recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 99.68,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "SigLIP-B final -> rerank ITM": {
+      "R@1": 85.26,
+      "R@5": 96.67999999999999,
+      "R@10": 98.4,
+      "RSUM": 280.34000000000003,
+      "MRR": 90.26513289528592
+    },
+    "SigLIP-B final -> rerank ITM+ITC": {
+      "R@1": 85.26,
+      "R@5": 96.67999999999999,
+      "R@10": 98.4,
+      "RSUM": 280.34000000000003,
+      "MRR": 90.26513289528592
+    },
+    "SigLIP2-SO400M final recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 98.66,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "SigLIP2-SO400M final recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 99.52,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "SigLIP2-SO400M final -> rerank ITM": {
+      "R@1": 85.3,
+      "R@5": 96.67999999999999,
+      "R@10": 98.32,
+      "RSUM": 280.29999999999995,
+      "MRR": 90.26407405010207
+    },
+    "SigLIP2-SO400M final -> rerank ITM+ITC": {
+      "R@1": 85.3,
+      "R@5": 96.67999999999999,
+      "R@10": 98.32,
+      "RSUM": 280.29999999999995,
+      "MRR": 90.26407405010207
+    },
+    "ensemble static final recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 98.68,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "ensemble static final recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 99.56,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "ensemble static final -> rerank ITM": {
+      "R@1": 85.1,
+      "R@5": 96.39999999999999,
+      "R@10": 98.0,
+      "RSUM": 279.5,
+      "MRR": 90.07421469580747
+    },
+    "ensemble static final -> rerank ITM+ITC": {
+      "R@1": 85.1,
+      "R@5": 96.39999999999999,
+      "R@10": 98.0,
+      "RSUM": 279.5,
+      "MRR": 90.07421469580747
+    },
+    "ensemble final recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 98.7,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "ensemble final recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 99.5,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "ensemble final -> rerank ITM": {
+      "R@1": 85.11999999999999,
+      "R@5": 96.38,
+      "R@10": 97.94,
+      "RSUM": 279.44,
+      "MRR": 90.09297010791593
+    },
+    "ensemble final -> rerank ITM+ITC": {
+      "R@1": 85.11999999999999,
+      "R@5": 96.38,
+      "R@10": 97.94,
+      "RSUM": 279.44,
+      "MRR": 90.09297010791593
+    },
+    "CLIP-B/32 hybrid (v1) recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 91.38,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "CLIP-B/32 hybrid (v1) recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 96.0,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "CLIP-B/32 hybrid (v1) -> rerank ITM": {
+      "R@1": 80.76,
+      "R@5": 92.0,
+      "R@10": 94.16,
+      "RSUM": 266.91999999999996,
+      "MRR": 85.89836354979079
+    },
+    "CLIP-B/32 hybrid (v1) -> rerank ITM+ITC": {
+      "R@1": 79.7,
+      "R@5": 92.08,
+      "R@10": 94.19999999999999,
+      "RSUM": 265.98,
+      "MRR": 85.30432635278325
+    },
+    "CLIP-B/32 hybrid (v1) -> rerank ITM top-16 (v1 protocol)": {
+      "R@1": 78.22,
+      "R@5": 88.88000000000001,
+      "R@10": 90.7,
+      "RSUM": 257.8,
+      "MRR": 83.13101683158985
+    },
+    "CLIP-L/14 hybrid (v1) recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 92.56,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "CLIP-L/14 hybrid (v1) recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 96.67999999999999,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "CLIP-L/14 hybrid (v1) -> rerank ITM": {
+      "R@1": 81.92,
+      "R@5": 92.94,
+      "R@10": 95.16,
+      "RSUM": 270.02,
+      "MRR": 86.87286838781088
+    },
+    "CLIP-L/14 hybrid (v1) -> rerank ITM+ITC": {
+      "R@1": 81.92,
+      "R@5": 92.94,
+      "R@10": 95.16,
+      "RSUM": 270.02,
+      "MRR": 86.87286838781088
+    },
+    "CLIP-L/14 hybrid (v1) -> rerank ITM top-16 (v1 protocol)": {
+      "R@1": 79.9,
+      "R@5": 90.08,
+      "R@10": 91.82000000000001,
+      "RSUM": 261.8,
+      "MRR": 84.58196761352124
+    },
+    "SigLIP-B hybrid (v1) recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 95.34,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "SigLIP-B hybrid (v1) recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 98.0,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "SigLIP-B hybrid (v1) -> rerank ITM": {
+      "R@1": 83.7,
+      "R@5": 94.78,
+      "R@10": 96.48,
+      "RSUM": 274.96000000000004,
+      "MRR": 88.68967746818782
+    },
+    "SigLIP-B hybrid (v1) -> rerank ITM+ITC": {
+      "R@1": 83.7,
+      "R@5": 94.78,
+      "R@10": 96.48,
+      "RSUM": 274.96000000000004,
+      "MRR": 88.68967746818782
+    },
+    "SigLIP-B hybrid (v1) -> rerank ITM top-16 (v1 protocol)": {
+      "R@1": 82.58,
+      "R@5": 93.0,
+      "R@10": 94.67999999999999,
+      "RSUM": 270.26,
+      "MRR": 87.29514116107357
+    },
+    "SigLIP2-SO400M hybrid (v1) recall@16 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 96.48,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "SigLIP2-SO400M hybrid (v1) recall@32 (bound)": {
+      "R@1": NaN,
+      "R@5": NaN,
+      "R@10": 98.38,
+      "RSUM": NaN,
+      "MRR": NaN
+    },
+    "SigLIP2-SO400M hybrid (v1) -> rerank ITM": {
+      "R@1": 83.7,
+      "R@5": 95.06,
+      "R@10": 96.74000000000001,
+      "RSUM": 275.5,
+      "MRR": 88.71911517931629
+    },
+    "SigLIP2-SO400M hybrid (v1) -> rerank ITM+ITC": {
+      "R@1": 83.7,
+      "R@5": 95.06,
+      "R@10": 96.74000000000001,
+      "RSUM": 275.5,
+      "MRR": 88.71911517931629
+    },
+    "SigLIP2-SO400M hybrid (v1) -> rerank ITM top-16 (v1 protocol)": {
+      "R@1": 83.38,
+      "R@5": 94.17999999999999,
+      "R@10": 95.94,
+      "RSUM": 273.5,
+      "MRR": 88.17197182102171
+    },
+    "ensemble final -> v2 stage 2 (recomputed)": {
+      "R@1": 85.11999999999999,
+      "R@5": 96.38,
+      "R@10": 97.94,
+      "RSUM": 279.44,
+      "MRR": 90.09297010791593
+    },
+    "ensemble final -> + blip-itm-large-coco": {
+      "R@1": 85.38,
+      "R@5": 96.61999999999999,
+      "R@10": 98.02,
+      "RSUM": 280.02,
+      "MRR": 90.21600243092207
+    },
+    "v4 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct": {
+      "R@1": 85.14,
+      "R@5": 96.61999999999999,
+      "R@10": 98.02,
+      "RSUM": 279.78,
+      "MRR": 90.1010024309221
+    },
+    "ensemble static final -> v2 stage 2 (recomputed)": {
+      "R@1": 85.1,
+      "R@5": 96.39999999999999,
+      "R@10": 98.0,
+      "RSUM": 279.5,
+      "MRR": 90.07421469580747
+    },
+    "ensemble static final -> + blip-itm-large-coco": {
+      "R@1": 85.36,
+      "R@5": 96.58,
+      "R@10": 98.06,
+      "RSUM": 280.0,
+      "MRR": 90.20335136816793
+    },
+    "v3 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct": {
+      "R@1": 85.1,
+      "R@5": 96.58,
+      "R@10": 98.06,
+      "RSUM": 279.74,
+      "MRR": 90.08001803483461
+    }
+  },
+  "picked": {
+    "CLIP-B/32": [
+      {
+        "alpha": 0.95,
+        "w": 0.3,
+        "tags": 0.0,
+        "regions": 0.2,
+        "itc": 0.6,
+        "tau": 2.0
+      },
+      {
+        "alpha": 0.95,
+        "w": 0.3,
+        "tags": 0.0,
+        "regions": 0.3,
+        "itc": 0.5,
+        "tau": 0.25
+      }
+    ],
+    "CLIP-L/14": [
+      {
+        "alpha": 0.95,
+        "w": 0.3,
+        "tags": 0.0,
+        "regions": 0.1,
+        "itc": 0.6,
+        "tau": 2.0
+      },
+      {
+        "alpha": 0.95,
+        "w": 0.2,
+        "tags": 0.0,
+        "regions": 0.1,
+        "itc": 0.6,
+        "tau": 2.0
+      }
+    ],
+    "SigLIP-B": [
+      {
+        "alpha": 0.95,
+        "w": 0.1,
+        "tags": 0.0,
+        "regions": 0.3,
+        "itc": 0.3,
+        "tau": 1.0
+      },
+      {
+        "alpha": 0.9,
+        "w": 0.1,
+        "tags": 0.0,
+        "regions": 0.4,
+        "itc": 0.3,
+        "tau": 0.5
+      }
+    ],
+    "SigLIP2-SO400M": [
+      {
+        "alpha": 1.0,
+        "w": 0.2,
+        "tags": 0.0,
+        "regions": 0.1,
+        "itc": 0.4,
+        "tau": 1.0
+      },
+      {
+        "alpha": 1.0,
+        "w": 0.2,
+        "tags": 0.0,
+        "regions": 0.3,
+        "itc": 0.4,
+        "tau": 0.25
+      }
+    ]
+  },
+  "live_flat_weights_suggestion": {
+    "CLIP-B/32": [
+      {
+        "fused": 0.22399999999999998,
+        "te_caption": 0.096,
+        "te_tags": 0.0,
+        "region": 0.08000000000000002,
+        "itc": 0.6
+      },
+      {
+        "fused": 0.24499999999999997,
+        "te_caption": 0.105,
+        "te_tags": 0.0,
+        "region": 0.15,
+        "itc": 0.5
+      }
+    ],
+    "CLIP-L/14": [
+      {
+        "fused": 0.252,
+        "te_caption": 0.10800000000000001,
+        "te_tags": 0.0,
+        "region": 0.04000000000000001,
+        "itc": 0.6
+      },
+      {
+        "fused": 0.28800000000000003,
+        "te_caption": 0.07200000000000001,
+        "te_tags": 0.0,
+        "region": 0.04000000000000001,
+        "itc": 0.6
+      }
+    ],
+    "SigLIP-B": [
+      {
+        "fused": 0.44099999999999995,
+        "te_caption": 0.048999999999999995,
+        "te_tags": 0.0,
+        "region": 0.21,
+        "itc": 0.3
+      },
+      {
+        "fused": 0.378,
+        "te_caption": 0.041999999999999996,
+        "te_tags": 0.0,
+        "region": 0.27999999999999997,
+        "itc": 0.3
+      }
+    ],
+    "SigLIP2-SO400M": [
+      {
+        "fused": 0.43200000000000005,
+        "te_caption": 0.10800000000000001,
+        "te_tags": 0.0,
+        "region": 0.06,
+        "itc": 0.4
+      },
+      {
+        "fused": 0.33599999999999997,
+        "te_caption": 0.08399999999999999,
+        "te_tags": 0.0,
+        "region": 0.18,
+        "itc": 0.4
+      }
+    ]
+  },
+  "rerank_picks": {
+    "CLIP-B/32 final -> rerank ITM": [
+      [
+        16,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "CLIP-B/32 final -> rerank ITM+ITC": [
+      [
+        16,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "CLIP-L/14 final -> rerank ITM": [
+      [
+        32,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "CLIP-L/14 final -> rerank ITM+ITC": [
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "SigLIP-B final -> rerank ITM": [
+      [
+        32,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "SigLIP-B final -> rerank ITM+ITC": [
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "SigLIP2-SO400M final -> rerank ITM": [
+      [
+        32,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "SigLIP2-SO400M final -> rerank ITM+ITC": [
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "ensemble static final -> rerank ITM": [
+      [
+        16,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "ensemble static final -> rerank ITM+ITC": [
+      [
+        16,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "ensemble final -> rerank ITM": [
+      [
+        16,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "ensemble final -> rerank ITM+ITC": [
+      [
+        16,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "CLIP-B/32 hybrid (v1) -> rerank ITM": [
+      [
+        32,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "CLIP-B/32 hybrid (v1) -> rerank ITM+ITC": [
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          0.8,
+          0.2
+        ]
+      ]
+    ],
+    "CLIP-L/14 hybrid (v1) -> rerank ITM": [
+      [
+        32,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "CLIP-L/14 hybrid (v1) -> rerank ITM+ITC": [
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "SigLIP-B hybrid (v1) -> rerank ITM": [
+      [
+        32,
+        1.0
+      ],
+      [
+        32,
+        1.0
+      ]
+    ],
+    "SigLIP-B hybrid (v1) -> rerank ITM+ITC": [
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ]
+    ],
+    "SigLIP2-SO400M hybrid (v1) -> rerank ITM": [
+      [
+        32,
+        1.0
+      ],
+      [
+        32,
+        0.9
+      ]
+    ],
+    "SigLIP2-SO400M hybrid (v1) -> rerank ITM+ITC": [
+      [
+        32,
+        [
+          1.0,
+          0.0
+        ]
+      ],
+      [
+        32,
+        [
+          0.9,
+          0.0
+        ]
+      ]
+    ]
+  },
+  "significance": {
+    "ensemble final -> rerank ITM+ITC vs CLIP-B/32 hybrid (v1) -> rerank ITM top-16 (v1 protocol)": {
+      "delta_R@1": 6.9,
+      "ci_lo": 6.0,
+      "ci_hi": 7.84,
+      "p": 0.0
+    },
+    "ensemble final -> rerank ITM+ITC vs CLIP-L/14 hybrid (v1) -> rerank ITM top-16 (v1 protocol)": {
+      "delta_R@1": 5.220000000000001,
+      "ci_lo": 4.279999999999999,
+      "ci_hi": 6.140000000000001,
+      "p": 0.0
+    },
+    "ensemble final -> rerank ITM+ITC vs SigLIP-B hybrid (v1) -> rerank ITM top-16 (v1 protocol)": {
+      "delta_R@1": 2.54,
+      "ci_lo": 1.82,
+      "ci_hi": 3.2399999999999998,
+      "p": 0.0
+    },
+    "ensemble final -> rerank ITM+ITC vs SigLIP2-SO400M hybrid (v1) -> rerank ITM top-16 (v1 protocol)": {
+      "delta_R@1": 1.7399999999999998,
+      "ci_lo": 1.02,
+      "ci_hi": 2.44,
+      "p": 0.0
+    },
+    "v4 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct vs ensemble final -> rerank ITM+ITC": {
+      "delta_R@1": 0.02,
+      "ci_lo": -0.5205,
+      "ci_hi": 0.54,
+      "p": 0.998
+    },
+    "v4 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct vs v3 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct": {
+      "delta_R@1": 0.04,
+      "ci_lo": -0.06,
+      "ci_hi": 0.13999999999999999,
+      "p": 0.551
+    },
+    "v3 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct vs ensemble static final -> rerank ITM+ITC": {
+      "delta_R@1": 0.0,
+      "ci_lo": -0.5405,
+      "ci_hi": 0.52,
+      "p": 0.997
+    },
+    "v3 (zero-shot protocol): + VLM Qwen2.5-VL-7B-Instruct vs ensemble final -> rerank ITM+ITC": {
+      "delta_R@1": -0.02,
+      "ci_lo": -0.58,
+      "ci_hi": 0.5,
+      "p": 0.941
+    },
+    "ensemble adaptive (v4) vs ensemble(CLIP-B/32+CLIP-L/14+SigLIP-B+SigLIP2-SO400M)": {
+      "delta_R@1": -0.06,
+      "ci_lo": -0.38,
+      "ci_hi": 0.27999999999999997,
+      "p": 0.769
+    },
+    "CLIP-B/32 +adaptive (query-adaptive fusion) vs CLIP-B/32 +itc": {
+      "delta_R@1": -0.18,
+      "ci_lo": -0.5,
+      "ci_hi": 0.16,
+      "p": 0.333
+    },
+    "CLIP-L/14 +adaptive (query-adaptive fusion) vs CLIP-L/14 +itc": {
+      "delta_R@1": 0.42,
+      "ci_lo": 0.0,
+      "ci_hi": 0.8200000000000001,
+      "p": 0.053
+    },
+    "SigLIP-B +adaptive (query-adaptive fusion) vs SigLIP-B +itc": {
+      "delta_R@1": -0.02,
+      "ci_lo": -0.44,
+      "ci_hi": 0.36,
+      "p": 0.983
+    },
+    "SigLIP2-SO400M +adaptive (query-adaptive fusion) vs SigLIP2-SO400M +itc": {
+      "delta_R@1": -0.3,
+      "ci_lo": -0.64,
+      "ci_hi": 0.04,
+      "p": 0.098
+    }
+  },
+  "v3": {
+    "static": {
+      "zero_shot": [
+        {
+          "K": 16,
+          "lam": [
+            1.0,
+            0.0
+          ],
+          "x0": 0.1,
+          "M": 4,
+          "gv": 0.0
+        },
+        {
+          "K": 32,
+          "lam": [
+            1.0,
+            0.0
+          ],
+          "x0": 0.2,
+          "M": 4,
+          "gv": 0.3
+        }
+      ],
+      "chain": "ensemble static final",
+      "models": {
+        "extra": [
+          "Salesforce/blip-itm-large-coco"
+        ],
+        "ft": [],
+        "vlm": "Qwen/Qwen2.5-VL-7B-Instruct"
+      }
+    },
+    "zero_shot": [
+      {
+        "K": 16,
+        "lam": [
+          1.0,
+          0.0
+        ],
+        "x0": 0.1,
+        "M": 4,
+        "gv": 0.0
+      },
+      {
+        "K": 32,
+        "lam": [
+          1.0,
+          0.0
+        ],
+        "x0": 0.2,
+        "M": 4,
+        "gv": 0.3
+      }
+    ],
+    "chain": "ensemble final",
+    "models": {
+      "extra": [
+        "Salesforce/blip-itm-large-coco"
+      ],
+      "ft": [],
+      "vlm": "Qwen/Qwen2.5-VL-7B-Instruct"
+    }
+  },
+  "runtime_min": 38.00314659674962
+}
